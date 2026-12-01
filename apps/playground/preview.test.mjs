@@ -1,6 +1,7 @@
+import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -9,22 +10,27 @@ import sharp from "sharp";
 import { createShot } from "@simple-post/video-core";
 import { createPlayground } from "./server.mjs";
 
+async function openStudio(t) {
+  const root = await mkdtemp(join(tmpdir(), "video-preview-"));
+  const server = await createPlayground({ root });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(async () => {
+    await new Promise((resolve) => server.close(resolve));
+    await rm(root, { force: true, recursive: true });
+  });
+  const url = "http://127.0.0.1:" + server.address().port;
+  const browser = await chromium.launch({ channel: "chrome" });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  return { page, url, root };
+}
+
 test(
   "settings keep the displayed preview until the replacement frame is ready",
   { timeout: 60000 },
   async (t) => {
-    const root = await mkdtemp(join(tmpdir(), "video-preview-"));
-    const server = await createPlayground({ root });
-    server.listen(0, "127.0.0.1");
-    await once(server, "listening");
-    t.after(async () => {
-      await new Promise((resolve) => server.close(resolve));
-      await rm(root, { force: true, recursive: true });
-    });
-    const url = "http://127.0.0.1:" + server.address().port;
-    const browser = await chromium.launch({ channel: "chrome" });
-    t.after(() => browser.close());
-    const page = await browser.newPage();
+    const { page, url } = await openStudio(t);
     const shots = [],
       assets = {};
     for (const [index, background] of ["#245575", "#975131"].entries()) {
@@ -176,5 +182,168 @@ test(
     );
     await ready.waitFor();
     assert.equal(await player.evaluate((el) => el.currentTime), 0);
+  },
+);
+
+test(
+  "dragging a fill crop persists per shot and matches the exported frame",
+  { timeout: 60000 },
+  async (t) => {
+    const { page, url, root } = await openStudio(t);
+    const bytes = await sharp(
+      Buffer.from(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="200"><rect width="200" height="200" fill="red"/><rect x="200" width="200" height="200" fill="lime"/><rect x="400" width="200" height="200" fill="blue"/></svg>',
+      ),
+    )
+      .png()
+      .toBuffer();
+    const response = await fetch(url + "/api/assets", {
+      method: "POST",
+      headers: { "content-type": "image/png", "X-Simple-Video": "1" },
+      body: bytes,
+    });
+    const a = await response.json();
+    const shots = ["first", "second"].map((id) => ({
+      ...createShot(id, a.id),
+      direction: "still",
+      frames: 15,
+    }));
+    await page.goto(url);
+    await page.evaluate(
+      (draft) =>
+        localStorage.setItem("simple-video.studio.v1", JSON.stringify(draft)),
+      {
+        project: { schemaVersion: 1, name: "Colors", shots },
+        assets: { [a.id]: a },
+      },
+    );
+    await page.reload();
+    const ratio = page.getByLabel("Aspect ratio");
+    assert.equal(await ratio.inputValue(), "9:16");
+    await ratio.selectOption("1:1");
+    await page.getByRole("button", { name: "Adjust crop" }).click();
+    const crop = page.getByRole("group", { name: "Reposition photo" });
+    await crop.locator("img").evaluate((img) => img.decode());
+    const frame = await crop.boundingBox();
+    assert.ok(frame.width > 100 && Math.abs(frame.width - frame.height) < 1);
+    // Drag the image left until the right edge of the source fills the square.
+    for (let i = 0; i < 2; i++) {
+      await page.mouse.move(
+        frame.x + frame.width * 0.9,
+        frame.y + frame.height / 2,
+      );
+      await page.mouse.down();
+      await page.mouse.move(
+        frame.x + frame.width * 0.1,
+        frame.y + frame.height / 2,
+        { steps: 4 },
+      );
+      await page.mouse.up();
+    }
+    const position = () =>
+      crop.locator("img").evaluate((img) => img.style.objectPosition);
+    assert.equal(await position(), "100% 50%");
+    await crop.press("ArrowRight");
+    assert.equal(await position(), "98% 50%");
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    assert.equal(await position(), "100% 50%");
+    await page.getByRole("button", { name: "Done", exact: true }).click();
+    const ready = page.getByText("Ready to play", { exact: true });
+    await ready.waitFor();
+    const player = page.locator(".sv-frame video[controls]");
+    const sample = (video) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 1;
+      const context = canvas.getContext("2d");
+      context.drawImage(
+        video,
+        video.videoWidth / 2,
+        video.videoHeight / 2,
+        1,
+        1,
+        0,
+        0,
+        1,
+        1,
+      );
+      return [...context.getImageData(0, 0, 1, 1).data];
+    };
+    assert.ok((await player.evaluate(sample))[2] > 220);
+    const previewSize = () =>
+      player.evaluate((v) => [v.videoWidth, v.videoHeight]);
+    assert.deepEqual(await previewSize(), [360, 360]);
+    await page.reload();
+    await ready.waitFor();
+    assert.equal(await ratio.inputValue(), "1:1");
+    assert.ok((await player.evaluate(sample))[2] > 220);
+    await page
+      .getByRole("button", { name: "Select shot 2", exact: true })
+      .click();
+    await ready.waitFor();
+    assert.ok((await player.evaluate(sample))[1] > 220);
+    await page.getByRole("button", { name: "Export MP4", exact: true }).click();
+    const link = page.getByRole("link", { name: "Download MP4" });
+    await link.waitFor();
+    const mp4 = await link.getAttribute("href");
+    const file = join(root, "export-check.mp4");
+    const downloaded = await fetch(new URL(mp4, url));
+    assert.ok(downloaded.ok);
+    await writeFile(file, Buffer.from(await downloaded.arrayBuffer()));
+    const metadata = JSON.parse(
+      execFileSync(
+        "ffprobe",
+        [
+          "-v",
+          "error",
+          "-select_streams",
+          "v:0",
+          "-show_entries",
+          "stream=width,height,nb_frames",
+          "-of",
+          "json",
+          file,
+        ],
+        { encoding: "utf8" },
+      ),
+    ).streams[0];
+    assert.deepEqual(metadata, { width: 1080, height: 1080, nb_frames: "30" });
+    for (const [time, channel] of [
+      ["0", 2],
+      ["0.7", 1],
+    ]) {
+      const rgb = execFileSync("ffmpeg", [
+        "-loglevel",
+        "error",
+        "-ss",
+        time,
+        "-i",
+        file,
+        "-vf",
+        "crop=4:4,scale=1:1",
+        "-frames:v",
+        "1",
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "rgb24",
+        "pipe:1",
+      ]);
+      assert.ok(rgb[channel] > 220, `sample at ${time}s: ${Array.from(rgb)}`);
+    }
+
+    await page.setViewportSize({ width: 390, height: 820 });
+    await ratio.selectOption("16:9");
+    await page.getByRole("button", { name: "Full cut", exact: true }).click();
+    await ready.waitFor();
+    assert.deepEqual(await previewSize(), [640, 360]);
+    const wide = await player.boundingBox();
+    assert.ok(
+      wide.width < 390 && Math.abs(wide.width / wide.height - 16 / 9) < 0.01,
+    );
+    await page.getByLabel("Framing").selectOption("contain");
+    assert.equal(
+      await page.getByRole("button", { name: "Adjust crop" }).count(),
+      0,
+    );
   },
 );

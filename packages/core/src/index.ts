@@ -2,6 +2,30 @@ import { z } from "zod";
 
 export const FPS = 30;
 export const MAX_SHOTS = 12;
+export const aspectRatios = [
+  "9:16",
+  "3:4",
+  "4:5",
+  "1:1",
+  "4:3",
+  "16:9",
+] as const;
+export type AspectRatio = (typeof aspectRatios)[number];
+export const defaultAspectRatio: AspectRatio = "9:16";
+
+export function videoDimensions(
+  aspectRatio: AspectRatio = defaultAspectRatio,
+  profile: Profile = "export",
+) {
+  const [w, h] = aspectRatio.split(":").map(Number);
+  const unit = (profile === "preview" ? 360 : 1080) / Math.min(w, h);
+  return { width: Math.round(w * unit), height: Math.round(h * unit) };
+}
+
+const coordinate = z.number().min(0).max(1);
+const cropPositionSchema = z.strictObject({ x: coordinate, y: coordinate });
+export type CropPosition = z.infer<typeof cropPositionSchema>;
+export const centerCrop: Readonly<CropPosition> = { x: 0.5, y: 0.5 };
 const assetId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/);
 export const directions = [
   "right",
@@ -23,6 +47,7 @@ export const shotSchema = z.strictObject({
   direction: z.enum(directions),
   intensity: z.number().min(0.01).max(0.5),
   fit: z.enum(["cover", "contain"]),
+  cropPosition: cropPositionSchema.optional(),
   caption: z.string().max(300),
   captionPosition: z.enum(["top", "bottom"]),
 });
@@ -48,6 +73,7 @@ const audioTrack = z.strictObject({
 export const videoProjectSchema = z
   .strictObject({
     schemaVersion: z.literal(1),
+    aspectRatio: z.enum(aspectRatios).optional(),
     name: z.string().trim().min(1).max(150),
     shots: z.array(shotSchema).min(1).max(MAX_SHOTS),
     music: audioTrack.optional(),

@@ -212,9 +212,14 @@ export async function renderDepthflowScene(
     "-i",
     overlay,
   ];
+  // Reframe the existing camera clip without recomputing its depth or motion.
+  const cropOffset =
+    scene.cropPosition && spec.video.parallaxFit !== "contain"
+      ? `:(iw-ow)*${scene.cropPosition.x}:(ih-oh)*${scene.cropPosition.y}`
+      : "";
   const filters = panels.map(
     (_, i) =>
-      `[${i}:v]scale=${width}:${panelHeight}:force_original_aspect_ratio=increase,crop=${width}:${panelHeight},setsar=1[p${i}]`,
+      `[${i}:v]scale=${width}:${panelHeight}:force_original_aspect_ratio=increase,crop=${width}:${panelHeight}${cropOffset},setsar=1[p${i}]`,
   );
   if (panels.length === 2) filters.push("[p0][p1]vstack=inputs=2[base]");
   else filters.push("[p0]null[base]");

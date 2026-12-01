@@ -6,7 +6,7 @@ import type { Scene, Spec } from "./spec.js";
 import { applySoundtrack, masterAudio } from "./soundtrack.js";
 import { depthMap, DEPTH_VERSION, type DepthEstimator } from "./depth.js";
 import { renderDepthflowScene, DEPTHFLOW_VERSION } from "./depthflow.js";
-import { depthPanel, encodeParallax } from "./parallax.js";
+import { coverImage, depthPanel, encodeParallax } from "./parallax.js";
 import {
   atomic,
   command,
@@ -82,7 +82,7 @@ export async function captionOverlay(
     const { data: label, info } = await sharp({
       text: {
         text: `<span foreground="white">${escape(scene.caption.trim())}</span>`,
-        font: `sans-serif bold ${Math.max(1, Math.round(65 * unit))}`,
+        font: `sans-serif bold ${Math.max(1, Math.round((65 * Math.min(width, height)) / 1080))}`,
         width: width - 2 * inset,
         wrap: "word-char",
         align: "center",
@@ -225,6 +225,7 @@ export async function renderScene(
           width,
           scene.layout === "split" ? height / 2 : height,
           spec.video.parallaxFit,
+          scene.cropPosition,
         ),
       );
     }
@@ -261,14 +262,16 @@ export async function renderScene(
       )
       .png()
       .toBuffer();
-  } else
-    base = await sharp(contents[0]!)
-      .resize(width, height, {
-        fit: spec.video.parallaxFit === "contain" ? "contain" : "cover",
-        background: "#141824",
-      })
-      .png()
-      .toBuffer();
+  } else {
+    const image =
+      spec.video.parallaxFit === "contain"
+        ? sharp(contents[0]!).resize(width, height, {
+            fit: "contain",
+            background: "#141824",
+          })
+        : await coverImage(contents[0]!, width, height, scene.cropPosition);
+    base = await image.png().toBuffer();
+  }
   const baseFile = resolve(root, `${signature}-base.png`);
   await atomic(baseFile, base);
   const zoom =

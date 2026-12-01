@@ -4,6 +4,7 @@ import sharp from "sharp";
 import {
   FPS,
   totalFrames,
+  videoDimensions,
   videoProjectSchema,
   type VideoProject,
   type Profile,
@@ -56,8 +57,11 @@ export async function renderProject(
     try {
       const cache = resolve(root, "renders", RENDER_VERSION);
       const spec = template("story");
-      spec.video.width = options.profile === "preview" ? 360 : 1080;
-      spec.video.height = options.profile === "preview" ? 640 : 1920;
+      const { width, height } = videoDimensions(
+        project.aspectRatio,
+        options.profile,
+      );
+      Object.assign(spec.video, { width, height });
       spec.video.fps = FPS;
       spec.video.audio = "silent";
       const assets: Record<string, string> = Object.create(null);
@@ -92,6 +96,9 @@ export async function renderProject(
           duration: shot.frames / FPS,
           caption: shot.caption,
           captionPosition: shot.captionPosition,
+          ...(shot.fit === "cover" && shot.cropPosition
+            ? { cropPosition: shot.cropPosition }
+            : {}),
           panDirection:
             shot.direction === "left" || shot.direction === "diagonal-back"
               ? -1
@@ -116,6 +123,7 @@ export async function renderProject(
       await mixTracks(output, duration, tracks);
       const report = await validateMedia(output, spec, duration);
       const poster = resolve(work, "poster.jpg");
+      const posterSize = videoDimensions(project.aspectRatio, "preview");
       await command("ffmpeg", [
         "-loglevel",
         "error",
@@ -124,7 +132,7 @@ export async function renderProject(
         "-frames:v",
         "1",
         "-vf",
-        "scale=270:480",
+        `scale=${posterSize.width}:${posterSize.height}`,
         poster,
       ]);
       return {

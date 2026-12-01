@@ -316,7 +316,7 @@ program
   )
   .argument("<project-file>", "JSON containing project and files")
   .requiredOption("--output <path>", "new MP4 file")
-  .option("--preview", "360 × 640 preview")
+  .option("--preview", "Preview with a 360-pixel short edge")
   .action(async (file, o) => {
     const { projectFileSchema } = await import("@simple-post/video-core");
     const { renderProject } = await import("./composition.js");

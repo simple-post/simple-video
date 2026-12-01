@@ -1,3 +1,4 @@
+import type { CropPosition } from "@simple-post/video-core";
 import { z } from "zod";
 import {
   SoundtrackSchema,
@@ -213,6 +214,7 @@ export type Scene = {
   duration: number;
   labels?: string[];
   captionPosition?: "top" | "bottom";
+  cropPosition?: CropPosition;
   captionStyle?: "classic-count" | "confession";
   panDirection?: 1 | -1;
   zoomIntro?: { duration: number; factor: number };

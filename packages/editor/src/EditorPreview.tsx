@@ -1,17 +1,36 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { FPS, totalFrames, type VideoProject } from "@simple-post/video-core";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
+import {
+  FPS,
+  totalFrames,
+  centerCrop,
+  videoDimensions,
+  type AspectRatio,
+  type CropPosition,
+  type VideoProject,
+} from "@simple-post/video-core";
 import type { VideoHost, VideoResult } from "./index.js";
 
-type Take = { revision: string; video: VideoResult };
+import { CropSurface, objectPosition } from "./CropSurface.js";
+type Take = { revision: string; framing: string; video: VideoResult };
 
 export function EditorPreview({
   project,
+  ratio,
+  cropTool,
   host,
   photo,
   onDropPhotos,
   children,
 }: {
   project?: VideoProject;
+  ratio: AspectRatio;
+  cropTool?: { change: (position: CropPosition) => void; done: () => void };
   host: VideoHost;
   photo?: string;
   onDropPhotos: (files: FileList) => void;
@@ -25,9 +44,16 @@ export function EditorPreview({
   }>();
   const [attempt, retry] = useState(0);
   const player = useRef<HTMLVideoElement>(null);
+  const first = project?.shots[0];
+  const size = videoDimensions(ratio, "preview");
+  const framing = JSON.stringify([ratio, first?.cropPosition ?? centerCrop]);
+  const editing = !!cropTool;
+  const holdPhoto =
+    !!photo && project?.shots.length === 1 && shown?.framing !== framing;
   const recipe = JSON.stringify(project);
   const revision = attempt + ":" + recipe;
   const incoming =
+    !editing &&
     rendered?.revision === revision &&
     shown?.revision !== revision &&
     failure?.revision !== revision
@@ -36,6 +62,10 @@ export function EditorPreview({
   const error = failure?.revision === revision ? failure.message : undefined;
 
   useEffect(() => {
+    if (editing) {
+      player.current?.pause();
+      return;
+    }
     if (!recipe) return;
     const controller = new AbortController();
     const timeout = setTimeout(async () => {
@@ -48,7 +78,7 @@ export function EditorPreview({
         );
         if (!controller.signal.aborted) {
           setFailure(undefined);
-          setRendered({ revision, video });
+          setRendered({ revision, framing, video });
         }
       } catch (e) {
         if (!controller.signal.aborted)
@@ -62,7 +92,7 @@ export function EditorPreview({
       clearTimeout(timeout);
       controller.abort();
     };
-  }, [host, recipe, revision]);
+  }, [host, recipe, revision, framing, editing]);
 
   // Keep the outgoing element on screen until the replacement has decoded
   // a frame at the current playhead. Reuse the preloaded element on promotion.
@@ -92,21 +122,41 @@ export function EditorPreview({
         }}
       >
         {project ? (
-          <div className="sv-frame">
-            {!shown && photo && (
+          <div
+            className="sv-frame"
+            style={
+              { "--sv-frame-ratio": size.width / size.height } as CSSProperties
+            }
+          >
+            {cropTool && photo && (
+              <CropSurface
+                key={ratio}
+                photo={photo}
+                position={first?.cropPosition}
+                onChange={cropTool.change}
+                onDone={cropTool.done}
+              />
+            )}
+            {!editing && (!shown || holdPhoto) && photo && (
               <img
                 src={photo}
                 alt="Selected photo"
-                style={{ objectFit: project.shots[0].fit }}
+                style={{
+                  objectFit: project.shots[0].fit,
+                  objectPosition:
+                    first?.fit === "cover"
+                      ? objectPosition(first.cropPosition)
+                      : "center",
+                }}
               />
             )}
             {[shown, incoming].map((take) => {
               if (!take) return null;
-              const visible = take === shown;
+              const visible = take === shown && !editing && !holdPhoto;
               return (
                 <video
                   key={take.revision}
-                  ref={visible ? player : undefined}
+                  ref={take === shown ? player : undefined}
                   playsInline
                   preload="auto"
                   controls={visible}
@@ -114,7 +164,7 @@ export function EditorPreview({
                   aria-label={visible ? "Video preview" : undefined}
                   src={take.video.url}
                   onLoadedData={(e) => {
-                    if (visible) return;
+                    if (take === shown) return;
                     const next = e.currentTarget;
                     const time = Math.min(
                       player.current?.currentTime ?? 0,
@@ -124,7 +174,7 @@ export function EditorPreview({
                     else reveal(take, next);
                   }}
                   onSeeked={(e) => {
-                    if (!visible) reveal(take, e.currentTarget);
+                    if (take !== shown) reveal(take, e.currentTarget);
                   }}
                   onError={() =>
                     setFailure({
@@ -140,20 +190,42 @@ export function EditorPreview({
           children
         )}
       </div>
+      {cropTool && (
+        <div className="sv-crop-tools">
+          <span>Drag the photo or use the arrow keys.</span>
+          <div className="sv-row">
+            <button
+              disabled={
+                (first?.cropPosition?.x ?? 0.5) === 0.5 &&
+                (first?.cropPosition?.y ?? 0.5) === 0.5
+              }
+              onClick={() => cropTool.change(centerCrop)}
+            >
+              Center crop
+            </button>
+            <button className="sv-primary" onClick={cropTool.done}>
+              Done
+            </button>
+          </div>
+        </div>
+      )}
       <div className="sv-status" aria-live="polite">
         <span>
-          {!project
-            ? "No shots yet"
-            : error
-              ? "Preview unavailable"
-              : shown?.revision === revision
-                ? "Ready to play"
-                : shown
-                  ? "Updating preview…"
-                  : "Rendering preview…"}
+          {editing
+            ? "Adjusting crop"
+            : !project
+              ? "No shots yet"
+              : error
+                ? "Preview unavailable"
+                : shown?.revision === revision
+                  ? "Ready to play"
+                  : shown
+                    ? "Updating preview…"
+                    : "Rendering preview…"}
         </span>
         <span>
-          {new Date(seconds * 1000).toISOString().slice(14, 19)} · 9∶16 · 30 fps
+          {new Date(seconds * 1000).toISOString().slice(14, 19)} · {ratio} · 30
+          fps
         </span>
       </div>
       {error && (

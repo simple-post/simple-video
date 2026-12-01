@@ -15,6 +15,9 @@ import {
 } from "lucide-react";
 import {
   createShot,
+  aspectRatios,
+  defaultAspectRatio,
+  type AspectRatio,
   FPS,
   MAX_SHOTS,
   voices,
@@ -86,7 +89,7 @@ export function VideoEditor({
 }: VideoEditorProps) {
   const nameId = useId();
   const [selected, select] = useState<string>();
-  const [mode, setMode] = useState<"photo" | "cut">("photo");
+  const [mode, setMode] = useState<"photo" | "cut" | "crop">("photo");
   const [finished, setFinished] = useState<{
     key: string;
     video: VideoResult;
@@ -106,15 +109,23 @@ export function VideoEditor({
   const shot = value.shots.find((s) => s.id === selected) ?? value.shots[0];
   const index = value.shots.findIndex((s) => s.id === shot?.id);
   const key = JSON.stringify(value);
+  const ratio = value.aspectRatio ?? defaultAspectRatio;
+  const canCrop = shot?.fit === "cover" && !!assets[shot.assetId]?.url;
+  const editingCrop = mode === "crop" && canCrop;
   const previewProject: VideoProject | undefined = !shot
     ? undefined
     : mode === "cut"
       ? value
-      : { schemaVersion: 1, name: "Shot preview", shots: [shot] };
+      : {
+          schemaVersion: 1,
+          name: "Shot preview",
+          aspectRatio: value.aspectRatio,
+          shots: [shot],
+        };
   // Starting another shot or cut gets its own media and playhead. Edits to
   // the current shots keep the preview mounted while their replacement loads.
   const previewSubject = JSON.stringify([
-    mode,
+    mode === "cut" ? "cut" : "photo",
     previewProject?.shots.map((s) => [s.id, s.assetId]),
   ]);
   const firstPreviewShot = previewProject?.shots[0];
@@ -133,6 +144,7 @@ export function VideoEditor({
     setError("");
   };
   function patch(changes: Partial<Shot>) {
+    if (mode === "crop" && changes.fit === "contain") setMode("photo");
     change({
       ...value,
       shots: value.shots.map((s) =>
@@ -426,16 +438,42 @@ export function VideoEditor({
       )}
       <main className="sv-layout">
         <section className="sv-workbench">
-          <div className="sv-viewhead">
+          <div className="sv-viewhead sv-preview-head">
             <h2 className="sv-section-title">Preview</h2>
+            <label className="sv-ratio">
+              Aspect ratio
+              <select
+                value={ratio}
+                onChange={(e) =>
+                  change({
+                    ...value,
+                    aspectRatio: e.target.value as AspectRatio,
+                  })
+                }
+              >
+                {aspectRatios.map((ratio) => (
+                  <option key={ratio} value={ratio}>
+                    {ratio}
+                  </option>
+                ))}
+              </select>
+            </label>
             {shot && (
               <div className="sv-tabs">
                 <button
-                  aria-pressed={mode === "photo"}
+                  aria-pressed={mode !== "cut" && !editingCrop}
                   onClick={() => setMode("photo")}
                 >
                   Shot
                 </button>
+                {canCrop && (
+                  <button
+                    aria-pressed={editingCrop}
+                    onClick={() => setMode("crop")}
+                  >
+                    Adjust crop
+                  </button>
+                )}
                 <button
                   aria-pressed={mode === "cut"}
                   onClick={() => setMode("cut")}
@@ -448,6 +486,15 @@ export function VideoEditor({
           <EditorPreview
             key={previewSubject}
             project={previewProject}
+            ratio={ratio}
+            cropTool={
+              editingCrop
+                ? {
+                    change: (cropPosition) => patch({ cropPosition }),
+                    done: () => setMode("photo"),
+                  }
+                : undefined
+            }
             host={host}
             photo={firstPreviewShot && assets[firstPreviewShot.assetId]?.url}
             onDropPhotos={(files) => {

@@ -4,10 +4,11 @@
 
 From a checkout, run `npm ci` and `npm run dev` with Node.js 24+, FFmpeg and ffprobe on PATH. Open the printed address, normally `http://127.0.0.1:4173`. On later runs `npm run playground` starts the built app. For real depth parallax, use the same [renderer setup](setup.md) as the CLI. You can try **Still** before installing DepthFlow. The server never substitutes another motion engine.
 
-1. Choose photos or drop them onto the preview. The initial duration is two seconds per shot. Drag storyboard thumbnails or use **Move earlier** and **Move later**. Repeating an image creates an independent shot.
-2. Scrub or play the selected shot, change its text, framing, duration and camera motion, or apply timing and motion to all shots. Shot previews omit the soundtrack. **Full cut** renders the entire timeline with music and voiceover. While an edit renders, the previous preview stays visible. The updated video takes over at the current playhead once its frame is ready.
-3. Select one of the two original 30-second instrumental scores, or upload a soundtrack you have permission to use. Adjust its excerpt start, volume and credit. Short music ends naturally. A voiceover starts with the video and must fit the cut. For a longer take, extend the shots or shorten the script.
-4. Select **Export MP4**, then **Download MP4**. Export uses 1080 × 1920 at 30 fps. A preview uses 360 × 640. Each uses the native camera, captions and FFmpeg composition.
+1. Choose photos or drop them onto the preview. Choose the video’s **Aspect ratio** above the preview. The initial duration is two seconds per shot. Drag storyboard thumbnails or use **Move earlier** and **Move later**. Repeating an image creates an independent shot.
+2. For a tighter composition, select a shot, choose **Fill frame** in **Framing**, then **Adjust crop**. Drag the photo inside the frame or use the arrow keys (Shift moves farther). Releasing the pointer saves that shot’s crop. **Center crop** restores the middle and **Done** returns to playback. **Fit whole photo** uses the entire image.
+3. Scrub or play the selected shot, change its text, framing, duration and camera motion, or apply timing and motion to all shots. Shot previews omit the soundtrack. **Full cut** renders the entire timeline with music and voiceover. While an edit renders, the previous preview stays visible. The updated video takes over at the current playhead once its frame is ready.
+4. Select one of the two original 30-second instrumental scores, or upload a soundtrack you have permission to use. Adjust its excerpt start, volume and credit. Short music ends naturally. A voiceover starts with the video and must fit the cut. For a longer take, extend the shots or shorten the script.
+5. Select **Export MP4**, then **Download MP4**. Preview and export use the selected ratio at 30 fps. The short edge is 360 pixels for preview and 1080 pixels for export. Each uses the native camera, captions and FFmpeg composition.
 
 The browser saves the latest cut and asset references in local storage. Source assets and results stay in `.simple-video/studio` under the directory you started the server from. Keep that folder to reopen a cut, or set `SIMPLE_VIDEO_STUDIO_DIR` before starting. The server binds to loopback. `PORT` changes the listener. It uses a single render queue and file-backed output cache. Completed jobs survive a server restart. Resubmit an interrupted job to resume from cached scenes. This local app is for trusted users on their own computer.
 
@@ -96,6 +97,7 @@ The preset also selects the color scheme for native controls. The theme affects 
   "project": {
     "schemaVersion": 1,
     "name": "Afternoon",
+    "aspectRatio": "4:5",
     "shots": [
       {
         "id": "first",
@@ -104,6 +106,7 @@ The preset also selects the color scheme for native controls. The theme affects 
         "direction": "left",
         "intensity": 0.105,
         "fit": "cover",
+        "cropPosition": { "x": 0.8, "y": 0.5 },
         "caption": "Afternoon",
         "captionPosition": "bottom"
       }
@@ -117,6 +120,8 @@ The preset also selects the color scheme for native controls. The theme affects 
 simple-video compose cut.json --preview --output preview.mp4
 simple-video compose cut.json --output afternoon.mp4
 ```
+
+`project.aspectRatio` accepts `9:16`, `3:4`, `4:5`, `1:1`, `4:3` and `16:9`. The default is `9:16`. For a cover shot, `cropPosition` expresses a fraction of the available image overflow on each axis. Zero shows the left or top edge, one shows the right or bottom edge, and the default `{ "x": 0.5, "y": 0.5 }` centers the crop. Each shot can frame the same asset differently. Contain mode keeps the crop stored for switching back to cover.
 
 `files` resolves relative to the project file. Use a new output filename for each export. A soundtrack or voiceover uses an entry under `project.music` or `project.voiceover`, for example `{"assetId":"voice","startSeconds":0,"gainDb":0}`, and a corresponding file mapping. Playgrounds and product hosts supply IDs and use their own file resolver. Existing generation templates and `simple-video.json` recipes still use `plan` and `create`.
 

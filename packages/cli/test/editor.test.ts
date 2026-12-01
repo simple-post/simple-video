@@ -8,6 +8,8 @@ import WebSocket, { WebSocketServer } from "ws";
 import sharp from "sharp";
 import {
   createShot,
+  aspectRatios,
+  videoDimensions,
   totalFrames,
   shotAtFrame,
   videoProjectSchema,
@@ -33,6 +35,37 @@ test("stable shot IDs, frame-exact cut boundaries and duplicate asset occurrence
   assert.equal(
     videoProjectSchema.safeParse({ ...p, shots: [a, a] }).success,
     false,
+  );
+});
+
+test("aspect presets are exact at both sizes and old drafts default to portrait", () => {
+  assert.deepEqual(videoDimensions(undefined, "preview"), {
+    width: 360,
+    height: 640,
+  });
+  for (const aspect of aspectRatios) {
+    const [w, h] = aspect.split(":").map(Number);
+    for (const profile of ["preview", "export"] as const) {
+      const size = videoDimensions(aspect, profile);
+      assert.equal(size.width * h!, size.height * w!);
+      assert.equal(
+        Math.min(size.width, size.height),
+        profile === "preview" ? 360 : 1080,
+      );
+      assert.equal((size.width % 2) + (size.height % 2), 0);
+    }
+  }
+  const shot = createShot("s", "image");
+  const project = { schemaVersion: 1, name: "Cut", shots: [shot] };
+  assert.ok(videoProjectSchema.safeParse(project).success);
+  assert.ok(
+    !videoProjectSchema.safeParse({ ...project, aspectRatio: "5:0" }).success,
+  );
+  assert.ok(
+    !videoProjectSchema.safeParse({
+      ...project,
+      shots: [{ ...shot, cropPosition: { x: 1.2, y: 0.5 } }],
+    }).success,
   );
 });
 
