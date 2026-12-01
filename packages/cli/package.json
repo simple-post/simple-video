@@ -21,9 +21,7 @@
     "sharp": "0.35.5",
     "zod": "4.6.7",
     "@simple-post/video-core": "1.0.0",
-    "ws": "^8.18.3"
-  },
-  "devDependencies": {
+    "ws": "^8.18.3",
     "@types/ws": "^8.18.1"
   },
   "description": "Create depth-based parallax videos from images, for humans and AI agents.",

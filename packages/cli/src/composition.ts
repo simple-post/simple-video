@@ -132,7 +132,9 @@ export async function renderProject(
         poster,
         dispose: () => rm(work, { recursive: true, force: true }),
         report,
-        credits: tracks.map((t) => t.credit).filter(Boolean),
+        credits: tracks.flatMap((track) =>
+          track.credit ? [track.credit] : [],
+        ),
       };
     } catch (error) {
       await rm(work, { recursive: true, force: true });
