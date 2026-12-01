@@ -17,7 +17,7 @@ import {
   writeJson,
 } from "./io.js";
 
-export const RENDER_VERSION = "depth-parallax-v4-depthflow";
+export const RENDER_VERSION = "depth-parallax-v5-editor";
 export type MediaReport = {
   duration: number;
   width: number;
@@ -57,7 +57,7 @@ export async function captionOverlay(
   height: number,
 ): Promise<Buffer> {
   const unit = width / 1080;
-  if (scene.captionStyle === "classic-count" || !scene.caption) {
+  if (scene.captionStyle === "classic-count" || !scene.caption.trim()) {
     const label = scene.caption
       ? `<text x="${width / 2}" y="${height / 2 + 23 * unit}" text-anchor="middle" font-family="Oswald, Arial, sans-serif" font-size="${78 * unit}" font-weight="bold" fill="white" stroke="#151515" stroke-width="${4 * unit}" paint-order="stroke">${escape(scene.caption)}</text>`
       : "";
@@ -74,14 +74,61 @@ export async function captionOverlay(
     const svg = `<svg width="${width}" height="${height}">${lines.map((line, i) => `<text x="${width / 2}" y="${(150 + i * 76) * unit}" text-anchor="middle" font-family="Arial, Liberation Sans, sans-serif" font-size="${64 * unit}" font-weight="bold" fill="white" stroke="#111" stroke-width="${5 * unit}" stroke-linejoin="round" paint-order="stroke">${escape(line)}</text>`).join("")}</svg>`;
     return sharp(Buffer.from(svg)).png().toBuffer();
   }
+  if (scene.captionPosition) {
+    // Shape and wrap the complete caption before anchoring it inside the frame.
+    const inset = Math.round(width * 0.06);
+    const verticalInset = Math.round(height * 0.12);
+    const padding = Math.max(1, Math.round(width * 0.025));
+    const { data: label, info } = await sharp({
+      text: {
+        text: `<span foreground="white">${escape(scene.caption.trim())}</span>`,
+        font: `sans-serif bold ${Math.max(1, Math.round(65 * unit))}`,
+        width: width - 2 * inset,
+        wrap: "word-char",
+        align: "center",
+        rgba: true,
+      },
+    })
+      .resize({
+        height: height - 2 * (verticalInset + padding),
+        fit: "inside",
+        withoutEnlargement: true,
+      })
+      .png()
+      .toBuffer({ resolveWithObject: true });
+    const bandHeight = info.height + 2 * padding;
+    const top =
+      scene.captionPosition === "top"
+        ? verticalInset
+        : height - verticalInset - bandHeight;
+    return sharp({
+      create: { width, height, channels: 4, background: "#00000000" },
+    })
+      .composite([
+        {
+          input: {
+            create: {
+              width,
+              height: bandHeight,
+              channels: 4,
+              background: "#00000099",
+            },
+          },
+          top,
+          left: 0,
+        },
+        {
+          input: label,
+          top: top + padding,
+          left: Math.floor((width - info.width) / 2),
+        },
+      ])
+      .png()
+      .toBuffer();
+  }
   const split = scene.layout === "split";
   const lines = wrap(scene.caption, 28);
-  const y =
-    scene.captionPosition === "top"
-      ? 310 * unit
-      : split
-        ? height / 2 + 22 * unit
-        : height - 330 * unit;
+  const y = split ? height / 2 + 22 * unit : height - 330 * unit;
   const text = (
     value: string,
     yy: number,

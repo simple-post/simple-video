@@ -15,6 +15,7 @@ import {
 } from "@simple-post/video-core";
 import { command } from "../src/io.js";
 import { generateNarration } from "../src/narration.js";
+import { captionOverlay } from "../src/render.js";
 import { readRecipe } from "../src/project.js";
 
 test("stable shot IDs, frame-exact cut boundaries and duplicate asset occurrences", () => {
@@ -33,6 +34,33 @@ test("stable shot IDs, frame-exact cut boundaries and duplicate asset occurrence
     videoProjectSchema.safeParse({ ...p, shots: [a, a] }).success,
     false,
   );
+});
+
+test("long editor captions wrap inside both edges of the vertical frame", async () => {
+  for (const captionPosition of ["top", "bottom"] as const) {
+    const png = await captionOverlay(
+      {
+        id: "s",
+        layout: "full",
+        assets: ["image"],
+        duration: 1,
+        caption: "WWWW".repeat(75),
+        captionPosition,
+      },
+      360,
+      640,
+    );
+    const rows = await sharp(png).extractChannel("alpha").raw().toBuffer();
+    const visible = [...rows.keys()].filter((i) => rows[i]! > 0);
+    assert.ok(visible.length);
+    assert.ok(visible[0]! >= 360 * 60);
+    assert.ok(visible.at(-1)! < 360 * 580);
+    const text = await sharp(png).removeAlpha().raw().toBuffer();
+    assert.ok(
+      text.some((v) => v > 200),
+      "caption text must be visible",
+    );
+  }
 });
 
 test("narration requests one audio response, assembles PCM WAV, and rejects incomplete takes", async (t) => {

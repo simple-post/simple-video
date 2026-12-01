@@ -16,7 +16,11 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import sharp from "sharp";
 import { videoProjectSchema, speechSchema } from "@simple-post/video-core";
-import { renderProject, scoreWav } from "@simple-post/video/renderer";
+import {
+  renderProject,
+  RENDER_VERSION,
+  scoreWav,
+} from "@simple-post/video/renderer";
 import { generateNarration, speechModel } from "@simple-post/video/narration";
 
 const execute = promisify(execFile);
@@ -130,7 +134,7 @@ export async function createPlayground({
     return { id, url, type };
   }
   async function startJob(project, profile) {
-    const id = sha(JSON.stringify(["composition-v1", project, profile]));
+    const id = sha(JSON.stringify([RENDER_VERSION, project, profile]));
     if (active.has(id)) return active.get(id);
     try {
       const saved = JSON.parse(

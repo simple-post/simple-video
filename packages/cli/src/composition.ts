@@ -19,6 +19,7 @@ import { exists } from "./runtime.js";
 import { atomic, command, fileHash, withLock } from "./io.js";
 import { mixTracks } from "./tracks.js";
 
+export { RENDER_VERSION } from "./render.js";
 export { scoreWav } from "./soundtrack.js";
 export type RenderOptions = {
   files: Readonly<Record<string, string>>;
