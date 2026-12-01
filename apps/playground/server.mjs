@@ -1,4 +1,5 @@
 import http from "node:http";
+import { isIPv4 } from "node:net";
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import {
@@ -111,9 +112,15 @@ const audioFormats = {
 };
 export async function createPlayground({
   root,
+  bindAddress = "127.0.0.1",
+  accessToken,
   render = renderProject,
   narrate = generateNarration,
 }) {
+  if (!isIPv4(bindAddress) || bindAddress === "0.0.0.0")
+    throw Error("Choose a specific local IPv4 address for the playground.");
+  if (!bindAddress.startsWith("127.") && !accessToken)
+    throw Error("A network playground requires an access link.");
   const assets = join(root, "assets"),
     jobs = join(root, "jobs");
   await Promise.all([
@@ -222,14 +229,29 @@ export async function createPlayground({
         "Content-Security-Policy",
         "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'",
       );
-      const host = "127.0.0.1:" + req.socket.localPort;
+      const host = bindAddress + ":" + req.socket.localPort;
       if (req.headers.host !== host)
-        throw httpError(
-          403,
-          "Open the loopback address printed by Simple Video.",
-        );
+        throw httpError(403, "Open the address printed by Simple Video.");
       const url = new URL(req.url, "http://" + host),
         path = url.pathname;
+      if (accessToken) {
+        const cookie = "sv_access_" + req.socket.localPort + "=" + accessToken;
+        if (
+          req.method === "GET" &&
+          path === "/" &&
+          url.searchParams.get("access") === accessToken
+        ) {
+          res.writeHead(303, {
+            location: "/",
+            "set-cookie": cookie + "; HttpOnly; SameSite=Strict; Path=/",
+            "cache-control": "no-store",
+            "referrer-policy": "no-referrer",
+          });
+          return res.end();
+        }
+        if (!req.headers.cookie?.split(/;\s*/).includes(cookie))
+          throw httpError(403, "Open the access link printed by Simple Video.");
+      }
       if (req.method === "POST") {
         if (
           (req.headers.origin && req.headers.origin !== "http://" + host) ||
@@ -406,8 +428,12 @@ if (
   const root = resolve(
     process.env.SIMPLE_VIDEO_STUDIO_DIR ?? ".simple-video/studio",
   );
-  const server = await createPlayground({ root });
-  server.listen(Number(process.env.PORT ?? 4173), "127.0.0.1", () =>
-    console.log("Simple Video at http://127.0.0.1:" + server.address().port),
-  );
+  const bindAddress = process.env.SIMPLE_VIDEO_HOST ?? "127.0.0.1";
+  const accessToken = bindAddress.startsWith("127.") ? undefined : randomUUID();
+  const server = await createPlayground({ root, bindAddress, accessToken });
+  server.listen(Number(process.env.PORT ?? 4173), bindAddress, () => {
+    const url = new URL(`http://${bindAddress}:${server.address().port}/`);
+    if (accessToken) url.searchParams.set("access", accessToken);
+    console.log("Simple Video at " + url.href);
+  });
 }

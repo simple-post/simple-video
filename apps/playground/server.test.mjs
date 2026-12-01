@@ -124,3 +124,40 @@ test("local browser host imports, deduplicates, renders, serves seekable MP4s an
   url = await start();
   assert.equal((await (await post(input)).json()).state, "ready");
 });
+
+test("network access links establish a browser session before serving assets or APIs", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "simple-video-network-"));
+  await assert.rejects(
+    createPlayground({ root, bindAddress: "192.0.2.1" }),
+    /access link/,
+  );
+  const server = await createPlayground({ root, accessToken: "test-link" });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(async () => {
+    await new Promise((resolve) => server.close(resolve));
+    await rm(root, { force: true, recursive: true });
+  });
+  const url = "http://127.0.0.1:" + server.address().port;
+  assert.equal((await fetch(url + "/api/music")).status, 403);
+  const start = await fetch(url + "/?access=test-link", { redirect: "manual" });
+  assert.equal(start.status, 303);
+  assert.equal(start.headers.get("location"), "/");
+  const session = start.headers.get("set-cookie");
+  assert.match(session, /HttpOnly; SameSite=Strict/);
+  const cookie = session.split(";")[0];
+  assert.equal((await fetch(url, { headers: { cookie } })).status, 200);
+  assert.equal(
+    (
+      await fetch(url + "/api/renders", {
+        method: "POST",
+        headers: {
+          cookie,
+          origin: "https://another.example",
+          "x-simple-video": "1",
+        },
+      })
+    ).status,
+    403,
+  );
+});

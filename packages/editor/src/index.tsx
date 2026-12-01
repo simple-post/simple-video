@@ -173,7 +173,12 @@ export function VideoEditor({
       const added: Shot[] = [];
       for (const file of Array.from(files)) {
         const a = await host.upload(file);
-        added.push(createShot(crypto.randomUUID(), a.id));
+        // getRandomValues is also available on local-network HTTP origins.
+        const id = Array.from(
+          crypto.getRandomValues(new Uint8Array(16)),
+          (byte) => byte.toString(16).padStart(2, "0"),
+        ).join("");
+        added.push(createShot(id, a.id));
       }
       const p = latest.current;
       if (p.shots.length + added.length > MAX_SHOTS)
