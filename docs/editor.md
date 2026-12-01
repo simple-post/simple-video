@@ -12,6 +12,8 @@ From a checkout, run `npm ci` and `npm run dev` with Node.js 24+, FFmpeg and ffp
 
 The browser saves the latest cut and asset references in local storage. Source assets and results stay in `.simple-video/studio` under the directory you started the server from. Keep that folder to reopen a cut, or set `SIMPLE_VIDEO_STUDIO_DIR` before starting. The server defaults to loopback. To try it from another device on a trusted LAN, set `SIMPLE_VIDEO_HOST` to this computer’s LAN IPv4 address and `PORT=3000` before running `npm run playground`. Open the printed access link on the other device. Restarting the LAN server generates a fresh link. It uses a single render queue and file-backed output cache. Completed jobs survive a server restart. Resubmit an interrupted job to resume from cached scenes. This local app is for trusted users on their own computer.
 
+To use an HTTPS reverse proxy, set `SIMPLE_VIDEO_PUBLIC_URL` to the exact browser address, including its trailing slash (for example `https://preview.example.com/playground/`). Forward that path and its children to the listening port, preserving the Host header and request path. Open the printed remote access link once per browser session. Its secure cookie is scoped to the playground path. The local and remote addresses share uploads and renders, and each browser keeps its own draft.
+
 ## Embed the React editor
 
 Depend on `@simple-post/video-core` and `@simple-post/video-editor` and provide React and React DOM. Both packages have browser-safe ESM entry points and TypeScript declarations. Before the packages are released, install locally built tarballs. From the repository root:

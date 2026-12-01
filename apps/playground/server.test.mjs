@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { once } from "node:events";
+import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
@@ -29,14 +30,14 @@ test("local browser host imports, deduplicates, renders, serves seekable MP4s an
   const html = await (await fetch(url)).text();
   const stylesheet = html.match(/href="([^"]+\.css)"/)?.[1];
   assert.ok(stylesheet, "the playground should link its built stylesheet");
-  const css = await (await fetch(url + stylesheet)).text();
+  const css = await (await fetch(new URL(stylesheet, url))).text();
   const assets = [
     ...css.matchAll(/url\(["']?([^)"']+\.(?:woff2|webp))["']?\)/g),
   ].map((match) => match[1]);
   assert.ok(assets.some((asset) => asset.endsWith(".woff2")));
   assert.ok(assets.some((asset) => asset.endsWith(".webp")));
   for (const asset of new Set(assets)) {
-    const response = await fetch(new URL(asset, url + stylesheet));
+    const response = await fetch(new URL(asset, new URL(stylesheet, url)));
     assert.equal(response.status, 200);
     assert.equal(
       response.headers.get("content-type"),
@@ -160,4 +161,96 @@ test("network access links establish a browser session before serving assets or 
     ).status,
     403,
   );
+});
+
+test("a tunnel mounts the editor, assets and API under its exact HTTPS URL", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "simple-video-tunnel-"));
+  const origin = "https://preview.example.com";
+  const server = await createPlayground({
+    root,
+    publicAccess: { url: origin + "/playground/", token: "remote-test" },
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(async () => {
+    await new Promise((resolve) => server.close(resolve));
+    await rm(root, { force: true, recursive: true });
+  });
+  const remote = (path, headers = {}, method = "GET", data) =>
+    new Promise((resolve, reject) => {
+      const req = request(
+        {
+          host: "127.0.0.1",
+          port: server.address().port,
+          path,
+          method,
+          headers: { host: "preview.example.com", ...headers },
+        },
+        (res) => {
+          const parts = [];
+          res.on("data", (part) => parts.push(part));
+          res.on("end", () =>
+            resolve({
+              status: res.statusCode,
+              headers: res.headers,
+              body: Buffer.concat(parts),
+            }),
+          );
+        },
+      );
+      req.on("error", reject);
+      req.end(data);
+    });
+  // A proxy that replaces Host with the loopback address must still require login.
+  assert.equal(
+    (await fetch("http://127.0.0.1:" + server.address().port + "/api/music"))
+      .status,
+    403,
+  );
+  assert.equal((await remote("/api/music")).status, 404);
+  assert.equal((await remote("/playground/api/music")).status, 403);
+  const login = await remote("/playground/?access=remote-test");
+  assert.equal(login.status, 303);
+  assert.equal(login.headers.location, "/playground/");
+  const session = login.headers["set-cookie"][0];
+  assert.match(session, /Path=\/playground\/; Secure/);
+  const cookie = session.split(";")[0];
+  const html = await remote("/playground/", { cookie });
+  assert.equal(html.status, 200);
+  const script = html.body.toString().match(/src="([^"]+\.js)"/)[1];
+  assert.equal(
+    (
+      await remote(new URL(script, origin + "/playground/").pathname, {
+        cookie,
+      })
+    ).status,
+    200,
+  );
+  const headers = {
+    cookie,
+    origin,
+    "x-simple-video": "1",
+    "content-type": "image/png",
+  };
+  const path = "/playground/api/assets";
+  assert.equal(
+    (
+      await remote(
+        path,
+        { ...headers, origin: "https://other.example" },
+        "POST",
+      )
+    ).status,
+    403,
+  );
+  const png = await sharp({
+    create: { width: 10, height: 10, channels: 3, background: "blue" },
+  })
+    .png()
+    .toBuffer();
+  const upload = await remote(path, headers, "POST", png);
+  assert.equal(upload.status, 200);
+  const asset = JSON.parse(upload.body);
+  assert.equal(asset.url, "/playground/media/" + asset.id);
+  assert.equal((await remote(asset.url, { cookie })).status, 200);
 });

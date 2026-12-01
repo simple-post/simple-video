@@ -61,7 +61,7 @@ function Studio() {
   const [musicLibrary, setMusicLibrary] = useState<EditorAsset[]>([]);
   useEffect(() => {
     const controller = new AbortController();
-    request("/api/music", { signal: controller.signal })
+    request("api/music", { signal: controller.signal })
       .then((tracks: EditorAsset[]) => {
         setMusicLibrary(tracks);
         setAssets((old) => ({
@@ -88,7 +88,7 @@ function Studio() {
     }
     return {
       upload: async (file) => {
-        const a = await request("/api/assets", {
+        const a = await request("api/assets", {
           method: "POST",
           headers: {
             "Content-Type": file.type || "application/octet-stream",
@@ -100,17 +100,17 @@ function Studio() {
       },
       narrate: async (input) =>
         remember({
-          ...(await post("/api/narration", input)),
+          ...(await post("api/narration", input)),
           name: "AI narration · " + input.voice,
         }),
       render: async (project, profile, signal, onProgress) => {
-        let job = await post("/api/renders", { project, profile }, signal);
+        let job = await post("api/renders", { project, profile }, signal);
         while (job.state !== "ready") {
           if (job.state === "failed") throw Error(job.error);
           onProgress(job.progress ?? "Queued");
           await new Promise((resolve) => setTimeout(resolve, 350));
           signal.throwIfAborted();
-          job = await request("/api/renders/" + job.id, { signal });
+          job = await request("api/renders/" + job.id, { signal });
         }
         return { url: job.url, poster: job.poster, credits: job.credits };
       },

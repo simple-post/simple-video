@@ -114,6 +114,7 @@ export async function createPlayground({
   root,
   bindAddress = "127.0.0.1",
   accessToken,
+  publicAccess,
   render = renderProject,
   narrate = generateNarration,
 }) {
@@ -121,6 +122,20 @@ export async function createPlayground({
     throw Error("Choose a specific local IPv4 address for the playground.");
   if (!bindAddress.startsWith("127.") && !accessToken)
     throw Error("A network playground requires an access link.");
+  const publicUrl = publicAccess && new URL(publicAccess.url);
+  if (
+    publicUrl &&
+    (publicUrl.protocol !== "https:" ||
+      publicUrl.search ||
+      publicUrl.hash ||
+      publicUrl.username ||
+      publicUrl.password ||
+      !publicAccess.token ||
+      !/^\/(?:[A-Za-z0-9._~-]+\/)*$/.test(publicUrl.pathname))
+  )
+    throw Error(
+      "Set a public HTTPS playground URL ending in / and an access token.",
+    );
   const assets = join(root, "assets"),
     jobs = join(root, "jobs");
   await Promise.all([
@@ -230,20 +245,43 @@ export async function createPlayground({
         "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'",
       );
       const host = bindAddress + ":" + req.socket.localPort;
-      if (req.headers.host !== host)
+      const throughTunnel = publicUrl && req.headers.host === publicUrl.host;
+      if (!throughTunnel && req.headers.host !== host)
         throw httpError(403, "Open the address printed by Simple Video.");
-      const url = new URL(req.url, "http://" + host),
-        path = url.pathname;
-      if (accessToken) {
-        const cookie = "sv_access_" + req.socket.localPort + "=" + accessToken;
+      const origin = throughTunnel ? publicUrl.origin : "http://" + host;
+      const base = throughTunnel ? publicUrl.pathname : "/";
+      const url = new URL(req.url, origin);
+      if (url.origin !== origin) throw httpError(400, "Invalid request URL.");
+      if (base !== "/" && url.pathname === base.slice(0, -1)) {
+        res.writeHead(308, {
+          location: base + url.search,
+          "cache-control": "no-store",
+        });
+        return res.end();
+      }
+      if (!url.pathname.startsWith(base))
+        throw httpError(404, "Unknown resource.");
+      const path = "/" + url.pathname.slice(base.length);
+      const token = throughTunnel
+        ? publicAccess.token
+        : (accessToken ?? publicAccess?.token);
+      if (token) {
+        const cookieName = throughTunnel
+          ? "__Secure-sv_access"
+          : "sv_access_" + req.socket.localPort;
+        const cookie = cookieName + "=" + token;
         if (
           req.method === "GET" &&
           path === "/" &&
-          url.searchParams.get("access") === accessToken
+          url.searchParams.get("access") === token
         ) {
           res.writeHead(303, {
-            location: "/",
-            "set-cookie": cookie + "; HttpOnly; SameSite=Strict; Path=/",
+            location: base,
+            "set-cookie":
+              cookie +
+              "; HttpOnly; SameSite=Strict; Path=" +
+              base +
+              (throughTunnel ? "; Secure" : ""),
             "cache-control": "no-store",
             "referrer-policy": "no-referrer",
           });
@@ -252,9 +290,18 @@ export async function createPlayground({
         if (!req.headers.cookie?.split(/;\s*/).includes(cookie))
           throw httpError(403, "Open the access link printed by Simple Video.");
       }
+      // Assets and completed jobs are shared by every address and stored root-relative.
+      // Scope the URLs when sending them to a browser under a tunnel path.
+      function mediaLinks(item) {
+        if (base === "/") return item;
+        const result = { ...item };
+        if (result.url) result.url = base + result.url.slice(1);
+        if (result.poster) result.poster = base + result.poster.slice(1);
+        return result;
+      }
       if (req.method === "POST") {
         if (
-          (req.headers.origin && req.headers.origin !== "http://" + host) ||
+          (req.headers.origin && req.headers.origin !== origin) ||
           req.headers["x-simple-video"] !== "1"
         )
           throw httpError(403, "Request must come from the playground.");
@@ -272,18 +319,20 @@ export async function createPlayground({
               throw httpError(400, "Use JPEG, PNG, WebP, AVIF or TIFF.");
             return reply(
               res,
-              await storeAsset(
-                await image
-                  .rotate()
-                  .resize({
-                    width: 2560,
-                    height: 2560,
-                    fit: "inside",
-                    withoutEnlargement: true,
-                  })
-                  .png()
-                  .toBuffer(),
-                "image/png",
+              mediaLinks(
+                await storeAsset(
+                  await image
+                    .rotate()
+                    .resize({
+                      width: 2560,
+                      height: 2560,
+                      fit: "inside",
+                      withoutEnlargement: true,
+                    })
+                    .png()
+                    .toBuffer(),
+                  "image/png",
+                ),
               ),
             );
           }
@@ -318,14 +367,17 @@ export async function createPlayground({
           } finally {
             await unlink(temp).catch(() => {});
           }
-          return reply(res, await storeAsset(bytes, type));
+          return reply(res, mediaLinks(await storeAsset(bytes, type)));
         }
         if (path === "/api/narration") {
           const input = speechSchema.parse(await json(req));
           const key = sha(JSON.stringify([speechModel, input]));
           const receipt = join(assets, "speech-" + key + ".json");
           try {
-            return reply(res, JSON.parse(await readFile(receipt, "utf8")));
+            return reply(
+              res,
+              mediaLinks(JSON.parse(await readFile(receipt, "utf8"))),
+            );
           } catch (e) {
             if (e.code !== "ENOENT") throw e;
           }
@@ -340,7 +392,7 @@ export async function createPlayground({
             })().finally(() => speech.delete(key));
             speech.set(key, take);
           }
-          return reply(res, await take);
+          return reply(res, mediaLinks(await take));
         }
         if (path === "/api/renders") {
           const data = await json(req);
@@ -348,9 +400,11 @@ export async function createPlayground({
             throw httpError(400, "Unknown render profile.");
           return reply(
             res,
-            await startJob(
-              videoProjectSchema.parse(data.project),
-              data.profile,
+            mediaLinks(
+              await startJob(
+                videoProjectSchema.parse(data.project),
+                data.profile,
+              ),
             ),
             202,
           );
@@ -362,15 +416,17 @@ export async function createPlayground({
             musicLibrary = undefined;
             throw e;
           });
-          return reply(res, await musicLibrary);
+          return reply(res, (await musicLibrary).map(mediaLinks));
         }
         if (area === "api" && key === "renders") {
           const id = path.split("/")[3];
           if (isId(id))
             return reply(
               res,
-              active.get(id) ??
-                JSON.parse(await readFile(join(jobs, id + ".json"), "utf8")),
+              mediaLinks(
+                active.get(id) ??
+                  JSON.parse(await readFile(join(jobs, id + ".json"), "utf8")),
+              ),
             );
         }
         if (area === "media" && isId(key))
@@ -429,11 +485,25 @@ if (
     process.env.SIMPLE_VIDEO_STUDIO_DIR ?? ".simple-video/studio",
   );
   const bindAddress = process.env.SIMPLE_VIDEO_HOST ?? "127.0.0.1";
-  const accessToken = bindAddress.startsWith("127.") ? undefined : randomUUID();
-  const server = await createPlayground({ root, bindAddress, accessToken });
+  const publicAccess = process.env.SIMPLE_VIDEO_PUBLIC_URL
+    ? { url: process.env.SIMPLE_VIDEO_PUBLIC_URL, token: randomUUID() }
+    : undefined;
+  const accessToken =
+    !bindAddress.startsWith("127.") || publicAccess ? randomUUID() : undefined;
+  const server = await createPlayground({
+    root,
+    bindAddress,
+    accessToken,
+    publicAccess,
+  });
   server.listen(Number(process.env.PORT ?? 4173), bindAddress, () => {
     const url = new URL(`http://${bindAddress}:${server.address().port}/`);
     if (accessToken) url.searchParams.set("access", accessToken);
     console.log("Simple Video at " + url.href);
+    if (publicAccess) {
+      const remote = new URL(publicAccess.url);
+      remote.searchParams.set("access", publicAccess.token);
+      console.log("Remote Simple Video at " + remote.href);
+    }
   });
 }
