@@ -13,6 +13,7 @@
   "files": [
     "dist",
     "src/style.css",
+    "assets",
     "LICENSE"
   ],
   "exports": {
@@ -30,7 +31,8 @@
   "name": "@simple-post/video-editor",
   "description": "Embeddable React photo video editor and player.",
   "dependencies": {
-    "@simple-post/video-core": "1.0.0"
+    "@simple-post/video-core": "1.0.0",
+    "lucide-react": "0.454.0"
   },
   "peerDependencies": {
     "react": ">=18 <20",

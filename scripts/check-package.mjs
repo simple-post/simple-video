@@ -101,16 +101,23 @@ for (const workspace of ["core", "editor"]) {
     ),
   );
   const names = library.files.map((file) => file.path);
-  for (const entry of [
-    "dist/index.js",
-    "dist/index.d.ts",
-    "LICENSE",
-    ...(workspace === "editor" ? ["src/style.css"] : []),
-  ])
+  const required = ["dist/index.js", "dist/index.d.ts", "LICENSE"];
+  if (workspace === "editor")
+    required.push(
+      "src/style.css",
+      "assets/inter-latin.woff2",
+      "assets/jetbrains-mono-latin.woff2",
+      "assets/Inter-OFL.txt",
+      "assets/JetBrains-Mono-OFL.txt",
+      "assets/lunar-horizon.webp",
+    );
+  for (const entry of required)
     assert.ok(names.includes(entry), library.name + " missing " + entry);
   assert.ok(
-    names.every((path) =>
-      /^(dist\/|src\/style\.css$|LICENSE$|README.md$|package.json$)/.test(path),
+    names.every(
+      (path) =>
+        /^(dist\/|README\.md$|package\.json$)/.test(path) ||
+        required.includes(path),
     ),
     "Unexpected browser package file",
   );

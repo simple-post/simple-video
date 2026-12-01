@@ -25,6 +25,24 @@ test("local browser host imports, deduplicates, renders, serves seekable MP4s an
     await close();
     await rm(root, { force: true, recursive: true });
   });
+  // Check the production bundle through the same asset route used by the browser.
+  const html = await (await fetch(url)).text();
+  const stylesheet = html.match(/href="([^"]+\.css)"/)?.[1];
+  assert.ok(stylesheet, "the playground should link its built stylesheet");
+  const css = await (await fetch(url + stylesheet)).text();
+  const assets = [
+    ...css.matchAll(/url\(["']?([^)"']+\.(?:woff2|webp))["']?\)/g),
+  ].map((match) => match[1]);
+  assert.ok(assets.some((asset) => asset.endsWith(".woff2")));
+  assert.ok(assets.some((asset) => asset.endsWith(".webp")));
+  for (const asset of new Set(assets)) {
+    const response = await fetch(new URL(asset, url + stylesheet));
+    assert.equal(response.status, 200);
+    assert.equal(
+      response.headers.get("content-type"),
+      asset.endsWith(".woff2") ? "font/woff2" : "image/webp",
+    );
+  }
   const headers = { "X-Simple-Video": "1", "content-type": "application/json" };
   const post = (data) =>
     fetch(url + "/api/renders", {

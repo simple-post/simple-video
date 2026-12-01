@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import {
   VideoEditor,
   type EditorAsset,
+  type EditorTheme,
   type VideoHost,
 } from "@simple-post/video-editor";
 import "@simple-post/video-editor/style.css";
@@ -42,6 +43,18 @@ const post = (path: string, data: unknown, signal?: AbortSignal) =>
     signal,
   });
 function Studio() {
+  const [theme, setTheme] = useState<EditorTheme>(() =>
+    new URL(location.href).searchParams.get("theme") === "simple-photo"
+      ? "simple-photo"
+      : "simple-post",
+  );
+  function previewTheme(next: EditorTheme) {
+    const url = new URL(location.href);
+    if (next === "simple-post") url.searchParams.delete("theme");
+    else url.searchParams.set("theme", next);
+    window.history.replaceState(window.history.state, "", url);
+    setTheme(next);
+  }
   const [initial] = useState(restore);
   const [project, setProject] = useState(initial.project);
   const [assets, setAssets] = useState(initial.assets);
@@ -104,18 +117,37 @@ function Studio() {
     };
   }, []);
   return (
-    <>
+    <div className="studio-shell" data-sv-theme={theme}>
       {storageError && (
         <p role="alert">This browser could not save the draft.</p>
       )}
       <VideoEditor
+        theme={theme}
         host={host}
         musicLibrary={musicLibrary}
         value={project}
         onChange={setProject}
         assets={assets}
       />
-    </>
+      <footer className="studio-appearance">
+        <label>
+          Playground theme
+          <select
+            value={theme}
+            onChange={(e) =>
+              previewTheme(
+                e.target.value === "simple-photo"
+                  ? "simple-photo"
+                  : "simple-post",
+              )
+            }
+          >
+            <option value="simple-post">Simple Post</option>
+            <option value="simple-photo">Simple Photo</option>
+          </select>
+        </label>
+      </footer>
+    </div>
   );
 }
 createRoot(document.getElementById("root")!).render(<Studio />);

@@ -365,7 +365,10 @@ export async function createPlayground({
             join(jobs, key),
             key.endsWith(".mp4") ? "video/mp4" : "image/jpeg",
           );
-        if (path === "/" || /^\/assets\/[\w.-]+\.(js|css)$/.test(path)) {
+        if (
+          path === "/" ||
+          /^\/assets\/[\w.-]+\.(js|css|woff2|webp)$/.test(path)
+        ) {
           const target = path === "/" ? join(ui, "index.html") : join(ui, path);
           return await file(
             req,
@@ -375,6 +378,8 @@ export async function createPlayground({
               ".html": "text/html",
               ".css": "text/css",
               ".js": "application/javascript",
+              ".woff2": "font/woff2",
+              ".webp": "image/webp",
             }[extname(target)],
           );
         }

@@ -1,5 +1,18 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import {
+  Clapperboard,
+  Download,
+  FileVideo,
+  ImagePlus,
+  Mic,
+  Music2,
+  Pencil,
+  Plus,
+  SlidersHorizontal,
+  Undo2,
+  Upload,
+} from "lucide-react";
 import {
   createShot,
   FPS,
@@ -26,7 +39,9 @@ export interface VideoHost {
   upload?(file: File): Promise<EditorAsset>;
   narrate?(input: Speech): Promise<EditorAsset>;
 }
+export type EditorTheme = "simple-post" | "simple-photo";
 export interface VideoEditorProps {
+  theme?: EditorTheme;
   musicLibrary?: readonly EditorAsset[];
   value: VideoProject;
   assets: Readonly<Record<string, EditorAsset>>;
@@ -69,7 +84,9 @@ export function VideoEditor({
   host,
   onExport,
   musicLibrary = [],
+  theme = "simple-post",
 }: VideoEditorProps) {
+  const nameId = useId();
   const [selected, select] = useState<string>();
   const [mode, setMode] = useState<"photo" | "cut">("photo");
   const [take, setTake] = useState<{ key: string; video: VideoResult }>();
@@ -257,7 +274,14 @@ export function VideoEditor({
       track && change({ ...value, [kind]: { ...track, ...patch } });
     return (
       <section className="sv-inspect">
-        <h3>{title}</h3>
+        <h3>
+          {kind === "music" ? (
+            <Music2 aria-hidden="true" />
+          ) : (
+            <Mic aria-hidden="true" />
+          )}
+          {title}
+        </h3>
         {kind === "music" && musicLibrary.length > 0 && (
           <label>
             Music library
@@ -343,6 +367,7 @@ export function VideoEditor({
         ) : null}
         {host.upload && (
           <label className="sv-file">
+            <Upload aria-hidden="true" />
             {track ? "Replace audio" : "Choose audio file"}
             <input
               aria-label={"Upload " + title.toLowerCase()}
@@ -361,21 +386,31 @@ export function VideoEditor({
     );
   }
   return (
-    <div className="sv-editor">
+    <div className="sv-editor" data-sv-theme={theme}>
       <header className="sv-top">
-        <div>
-          <div className="sv-brand">Simple Video</div>
-          <input
-            className="sv-title"
-            aria-label="Project name"
-            maxLength={150}
-            value={value.name}
-            onChange={(e) => change({ ...value, name: e.target.value })}
-            onBlur={() => {
-              if (!value.name.trim())
-                change({ ...value, name: "Untitled cut" });
-            }}
-          />
+        <div className="sv-brand">
+          <span className="sv-mark">
+            <Clapperboard aria-hidden="true" />
+          </span>
+          Simple Video
+        </div>
+        <div className="sv-name">
+          <label htmlFor={nameId}>Project</label>
+          <div>
+            <input
+              className="sv-title"
+              id={nameId}
+              aria-label="Project name"
+              maxLength={150}
+              value={value.name}
+              onChange={(e) => change({ ...value, name: e.target.value })}
+              onBlur={() => {
+                if (!value.name.trim())
+                  change({ ...value, name: "Untitled cut" });
+              }}
+            />
+            <Pencil aria-hidden="true" />
+          </div>
         </div>
         <div className="sv-actions">
           <button
@@ -386,6 +421,7 @@ export function VideoEditor({
               onChange(p);
             }}
           >
+            <Undo2 aria-hidden="true" />
             Undo
           </button>
           <button
@@ -393,10 +429,12 @@ export function VideoEditor({
             disabled={!shot || rendering || uploading || !value.name.trim()}
             onClick={() => void exportVideo()}
           >
+            <FileVideo aria-hidden="true" />
             {rendering ? activity : "Export MP4"}
           </button>
           {exported && (
             <a href={exported.url} download={(value.name || "video") + ".mp4"}>
+              <Download aria-hidden="true" />
               Download MP4
             </a>
           )}
@@ -410,7 +448,7 @@ export function VideoEditor({
       <main className="sv-layout">
         <section className="sv-workbench">
           <div className="sv-viewhead">
-            <h2>Preview</h2>
+            <h2 className="sv-section-title">Preview</h2>
             {shot && (
               <div className="sv-tabs">
                 <button
@@ -445,20 +483,29 @@ export function VideoEditor({
               </div>
             ) : (
               <div className="sv-empty">
-                <span className="sv-film" aria-hidden="true">
-                  ▧
-                </span>
-                <h2>Start with your photos</h2>
-                <p>Choose up to 12 images in playback order.</p>
-                {host.upload && (
-                  <button
-                    className="sv-primary"
-                    onClick={() => photoInput.current?.click()}
-                    disabled={uploading}
-                  >
-                    {uploading ? "Importing…" : "Choose photos"}
-                  </button>
-                )}
+                <div className="sv-prints" aria-hidden="true">
+                  <i />
+                  <i />
+                  <i />
+                </div>
+                <div className="sv-invitation">
+                  <h2>Start with your photos</h2>
+                  <p>
+                    {host.upload
+                      ? "Drop up to 12 photos here in playback order."
+                      : "Select photos in your library to start a cut."}
+                  </p>
+                  {host.upload && (
+                    <button
+                      className="sv-primary"
+                      onClick={() => photoInput.current?.click()}
+                      disabled={uploading}
+                    >
+                      <ImagePlus aria-hidden="true" />
+                      {uploading ? "Importing…" : "Choose photos"}
+                    </button>
+                  )}
+                </div>
               </div>
             )}
           </div>
@@ -486,18 +533,19 @@ export function VideoEditor({
             </p>
           )}
           <div className="sv-viewhead">
-            <h2>
+            <h2 className="sv-section-title">
               Storyboard{" "}
               <small>
                 {value.shots.length} / {MAX_SHOTS}
               </small>
             </h2>
-            {host.upload && (
+            {host.upload && value.shots.length > 0 && (
               <button
                 disabled={uploading || value.shots.length >= MAX_SHOTS}
                 onClick={() => photoInput.current?.click()}
               >
-                + Add photos
+                <Plus aria-hidden="true" />
+                Add photos
               </button>
             )}
           </div>
@@ -515,6 +563,18 @@ export function VideoEditor({
             }}
           />
           <div className="sv-timeline">
+            {!value.shots.length &&
+              (host.upload ? (
+                <button
+                  className="sv-timeline-add"
+                  disabled={uploading}
+                  onClick={() => photoInput.current?.click()}
+                >
+                  <Plus aria-hidden="true" /> Add photos
+                </button>
+              ) : (
+                <span className="sv-timeline-empty">No shots yet</span>
+              ))}
             {value.shots.map((s, i) => (
               <button
                 key={s.id}
@@ -546,7 +606,7 @@ export function VideoEditor({
         </section>
         <aside>
           <div className="sv-viewhead">
-            <h2>Shot settings</h2>
+            <h2 className="sv-section-title">Shot settings</h2>
             {shot && (
               <small>
                 {index + 1} of {value.shots.length}
@@ -581,6 +641,7 @@ export function VideoEditor({
             />
           ) : (
             <p className="sv-hint">
+              <SlidersHorizontal aria-hidden="true" />
               Add a photo to edit its timing and motion.
             </p>
           )}

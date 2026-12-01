@@ -63,6 +63,30 @@ Implement `host.render(project, profile, signal, onProgress)` to return a promis
 
 The playground demonstrates HTTP transport. An MCP host can implement the same interface with tool calls, keep the project revision on its own backend and pass short-lived media URLs to the widget. Backend hosts can import `renderProject` from `@simple-post/video/renderer`, supply authorized local file paths for the project's asset IDs, and collect its MP4, poster, validation report and credits. Serialize jobs that share a cache directory. Native dependencies and OpenAI credentials belong in that process.
 
+## Editor appearance
+
+`VideoEditor` defaults to the Simple Post palette. Pass `theme="simple-photo"` for the light workspace with black highlights. The playground opens in Simple Post and lets you switch using **Playground theme**. The light preview also opens directly at `/?theme=simple-photo`. Both previews use the same local draft.
+
+The theme is local to each editor instance. Import the editor stylesheet once, then set any of these CSS variables on a wrapper to match the host. For example, a Simple Post integration can follow the existing application tokens:
+
+```css
+.post-composer {
+  --sv-background: var(--background);
+  --sv-accent: var(--primary);
+  --sv-on-accent: var(--primary-foreground);
+}
+```
+
+| Tokens                                            | Where they apply                                                              |
+| ------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `--sv-background`, `--sv-surface`, `--sv-control` | Workspace, panels and form fields                                             |
+| `--sv-foreground`, `--sv-muted`, `--sv-border`    | Text, secondary labels and dividers                                           |
+| `--sv-accent`, `--sv-on-accent`                   | Primary actions, selected shots, focus rings and text on highlighted controls |
+| `--sv-danger`                                     | Error messages                                                                |
+| `--sv-font-sans`, `--sv-font-mono`                | Interface text and timeline labels                                            |
+
+The preset also selects the color scheme for native controls. The theme affects the editing interface. Preview and export use the colors in the video project.
+
 ## Render an editor project from the CLI
 
 `simple-video schema --editor --json` returns the complete project/file schema. The same shot model drives both preview and export. Save the following as `cut.json` next to `photo.jpg`:
