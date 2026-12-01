@@ -138,6 +138,9 @@ export function progressText(event: Fields): string | undefined {
         : "Prepare photo";
     return `  ${verb}: ${event.asset}`;
   }
+  if (event.stage === "render-progress") return `  ${event.message}`;
+  if (event.stage === "render" && event.shot)
+    return `  Shot ${event.shot} of ${event.total}`;
   if (event.stage === "render") return `  Render scene: ${event.scene}…`;
   if (event.stage === "assemble") return "  Combine scenes and audio…";
   if (event.stage === "validate") return "  Check video quality and timing…";

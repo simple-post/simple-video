@@ -239,3 +239,140 @@ test("an agent image initializes and renders a narrated legacy recipe with no AP
   ).data;
   assert.equal(planned.executed, false);
 });
+
+test("flat camera moves render the selected travel and zoom without depth, and reuse finished shots", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "simple-video-camera-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const file = join(root, "marker.png");
+  await sharp(
+    Buffer.from(
+      '<svg width="360" height="360"><rect width="360" height="360" fill="black"/><rect x="150" y="150" width="60" height="60" fill="white"/></svg>',
+    ),
+  )
+    .png()
+    .toFile(file);
+  const { renderProject } = await import("../src/composition.js");
+  const { execFileSync } = await import("node:child_process");
+  const stages: string[] = [];
+  const shot = {
+    ...createShot("test", "photo"),
+    frames: 15,
+    direction: "still" as const,
+  };
+  const measure = async (
+    motion: Partial<typeof shot>,
+    profile: "preview" | "export" = "preview",
+  ) => {
+    const result = await renderProject(
+      {
+        schemaVersion: 1,
+        name: "Motion",
+        aspectRatio: "1:1",
+        shots: [{ ...shot, ...motion }],
+      },
+      {
+        root,
+        profile,
+        files: { photo: file },
+        onStage: (stage) => stages.push(stage),
+      },
+    );
+    try {
+      assert.equal(result.report.frames, 15);
+      const bytes = execFileSync("ffmpeg", [
+        "-v",
+        "error",
+        "-i",
+        result.output,
+        "-vf",
+        "select='eq(n,0)+eq(n,14)',scale=120:120,format=gray",
+        "-fps_mode",
+        "vfr",
+        "-f",
+        "rawvideo",
+        "-",
+      ]);
+      assert.equal(bytes.length, 2 * 120 * 120);
+      function bounds(frame: number) {
+        let left = 120,
+          right = 0,
+          top = 120,
+          bottom = 0;
+        for (let y = 0; y < 120; y++)
+          for (let x = 0; x < 120; x++) {
+            if (bytes[(frame * 120 + y) * 120 + x]! <= 128) continue;
+            left = Math.min(left, x);
+            right = Math.max(right, x);
+            top = Math.min(top, y);
+            bottom = Math.max(bottom, y);
+          }
+        assert.ok(right > left && bottom > top);
+        return {
+          x: (left + right) / 2,
+          y: (top + bottom) / 2,
+          width: right - left + 1,
+        };
+      }
+      const first = bounds(0),
+        last = bounds(1);
+      return {
+        dx: last.x - first.x,
+        dy: last.y - first.y,
+        growth: last.width / first.width,
+      };
+    } finally {
+      await result.dispose();
+    }
+  };
+  const pan = await measure({ pan: { direction: "right", amount: 0.2 } });
+  assert.ok(
+    Math.abs(pan.dx + 24) <= 1 &&
+      Math.abs(pan.dy) <= 1 &&
+      Math.abs(pan.growth - 1) < 0.05,
+    JSON.stringify(pan),
+  );
+  const zoom = await measure({ zoom: { direction: "in", amount: 0.5 } });
+  assert.ok(
+    Math.abs(zoom.dx) <= 1 && Math.abs(zoom.dy) <= 1 && zoom.growth > 1.4,
+  );
+  const move = {
+    zoom: { direction: "out", amount: 0.4 },
+    pan: { direction: "up", amount: 0.15 },
+  } as const;
+  const combined = await measure(move);
+  assert.ok(combined.growth < 0.8 && Math.abs(combined.dy - 18) <= 1);
+  const exported = await measure(move, "export");
+  assert.ok(
+    Math.abs(exported.dy - combined.dy) <= 1 &&
+      Math.abs(exported.growth - combined.growth) < 0.07,
+  );
+  assert.ok(
+    stages.includes("Rendering pan") &&
+      stages.includes("Rendering zoom") &&
+      stages.includes("Rendering zoom and pan"),
+  );
+  assert.ok(stages.every((s) => !/depth|parallax/i.test(s)));
+  stages.length = 0;
+  await measure(move);
+  assert.ok(stages.includes("Reusing rendered shot"));
+});
+
+test("depth progress distinguishes first inference from a cached map", async (t) => {
+  const { depthMap } = await import("../src/depth.js");
+  const root = await mkdtemp(join(tmpdir(), "simple-video-depth-stage-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const image = Buffer.from("fixture");
+  const stages: string[] = [];
+  let estimates = 0;
+  const estimate = async () => {
+    estimates++;
+    return Buffer.from("depth fixture");
+  };
+  for (let i = 0; i < 2; i++)
+    await depthMap(image, root, estimate, (s) => stages.push(s));
+  assert.equal(estimates, 1);
+  assert.deepEqual(stages, [
+    "Estimating the photo’s depth map",
+    "Reusing saved depth map",
+  ]);
+});

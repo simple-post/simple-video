@@ -2,13 +2,15 @@
 
 ## Start the playground
 
-From a checkout, run `npm ci` and `npm run dev` with Node.js 24+, FFmpeg and ffprobe on PATH. Open the printed address, normally `http://127.0.0.1:4173`. On later runs `npm run playground` starts the built app. For real depth parallax, use the same [renderer setup](setup.md) as the CLI. You can try **Still** before installing DepthFlow. The server never substitutes another motion engine.
+From a checkout, run `npm ci` and `npm run dev` with Node.js 24+, FFmpeg and ffprobe on PATH. Open the printed address, normally `http://127.0.0.1:4173`. On later runs `npm run playground` starts the built app. For real depth parallax, use the same [renderer setup](setup.md) as the CLI. Set **Parallax direction** to **Off** to try zoom, pan or a still shot before installing DepthFlow. The server never substitutes another motion engine.
 
 1. Choose photos or drop them onto the preview. Choose the video’s **Aspect ratio** above the preview. The initial duration is two seconds per shot. Drag storyboard thumbnails or use **Move earlier** and **Move later**. Repeating an image creates an independent shot.
 2. For a tighter composition, select a shot, choose **Fill frame** in **Framing**, then **Adjust crop**. Drag the photo inside the frame or use the arrow keys (Shift moves farther). Releasing the pointer saves that shot’s crop. **Center crop** restores the middle and **Done** returns to playback. **Fit whole photo** uses the entire image.
-3. Scrub or play the selected shot, change its text, framing, duration and camera motion, or apply timing and motion to all shots. Shot previews omit the soundtrack. **Full cut** renders the entire timeline with music and voiceover. While an edit renders, the previous preview stays visible. The updated video takes over at the current playhead once its frame is ready.
+3. Under **Camera motion**, choose **Parallax direction**, **Zoom** and **Pan** independently. Combine zoom and pan for a Ken Burns move, or enable parallax as well. Choose the zoom amount and pan distance from 1–50%. Pan moves the camera in the selected direction and crops in enough to keep the frame covered. Captions stay fixed as the image moves. Scrub the shot or apply timing and motion to all shots. Shot previews omit the soundtrack. **Full cut** renders the entire timeline with music and voiceover. While an edit renders, the previous preview stays visible. The updated video takes over at the current playhead once its frame is ready.
 4. Select one of the two original 30-second instrumental scores, or upload a soundtrack you have permission to use. Adjust its excerpt start, volume and credit. Short music ends naturally. A voiceover starts with the video and must fit the cut. For a longer take, extend the shots or shorten the script.
 5. Select **Export MP4**, then **Download MP4**. Preview and export use the selected ratio at 30 fps. The short edge is 360 pixels for preview and 1080 pixels for export. Each uses the native camera, captions and FFmpeg composition.
+
+The preview status shows what the renderer is doing. The first parallax render loads the local model as needed, estimates depth for that photo and renders the parallax frames. Later edits can reuse saved depth maps, parallax frames or entire shots. Zoom and pan run after the initial framing and before captions. Edits to those two effects can reuse the parallax clip.
 
 The browser saves the latest cut and asset references in local storage. Source assets and results stay in `.simple-video/studio` under the directory you started the server from. Keep that folder to reopen a cut, or set `SIMPLE_VIDEO_STUDIO_DIR` before starting. The server defaults to loopback. To try it from another device on a trusted LAN, set `SIMPLE_VIDEO_HOST` to this computer’s LAN IPv4 address and `PORT=3000` before running `npm run playground`. Open the printed access link on the other device. Restarting the LAN server generates a fresh link. It uses a single render queue and file-backed output cache. Completed jobs survive a server restart. Resubmit an interrupted job to resume from cached scenes. This local app is for trusted users on their own computer.
 
@@ -62,7 +64,7 @@ export function EditCut({
 
 Asset IDs are opaque alphanumeric strings that may include underscores or hyphens. The editor accepts an empty storyboard while authoring. Renderable projects contain 1–12 shots. Each shot stores its length in frames at 30 fps (15–450 frames). Persist the project on change and return authorized preview URLs in the asset map.
 
-Implement `host.render(project, profile, signal, onProgress)` to return a promise of `{url, poster?, credits?}`. A host can pass a `musicLibrary` array of selectable audio assets and provide `upload(file)` and `narrate({text, voice})` to enable manual import and voice synthesis. Each returns `{id, name, url}`. Add returned assets to the host's map. Use stable host callbacks so unrelated re-renders do not restart preview requests. `onExport` receives the completed export and its project snapshot. A host decides whether to attach that result to a post draft or a photo library. `VideoPlayer` is also exported for consumers that need only playback.
+Implement `host.render(project, profile, signal, onProgress)` to return a promise of `{url, poster?, credits?}`. Forward the renderer’s `onStage(message)` events through `onProgress(message)` so the editor can show live preview and export progress. A host can pass a `musicLibrary` array of selectable audio assets and provide `upload(file)` and `narrate({text, voice})` to enable manual import and voice synthesis. Each returns `{id, name, url}`. Add returned assets to the host's map. Use stable host callbacks so unrelated re-renders do not restart preview requests. `onExport` receives the completed export and its project snapshot. A host decides whether to attach that result to a post draft or a photo library. `VideoPlayer` is also exported for consumers that need only playback.
 
 The playground demonstrates HTTP transport. An MCP host can implement the same interface with tool calls, keep the project revision on its own backend and pass short-lived media URLs to the widget. Backend hosts can import `renderProject` from `@simple-post/video/renderer`, supply authorized local file paths for the project's asset IDs, and collect its MP4, poster, validation report and credits. Serialize jobs that share a cache directory. Native dependencies and OpenAI credentials belong in that process.
 
@@ -107,6 +109,8 @@ The preset also selects the color scheme for native controls. The theme affects 
         "frames": 60,
         "direction": "left",
         "intensity": 0.105,
+        "zoom": { "direction": "in", "amount": 0.12 },
+        "pan": { "direction": "right", "amount": 0.08 },
         "fit": "cover",
         "cropPosition": { "x": 0.8, "y": 0.5 },
         "caption": "Afternoon",
@@ -124,6 +128,8 @@ simple-video compose cut.json --output afternoon.mp4
 ```
 
 `project.aspectRatio` accepts `9:16`, `3:4`, `4:5`, `1:1`, `4:3` and `16:9`. The default is `9:16`. For a cover shot, `cropPosition` expresses a fraction of the available image overflow on each axis. Zero shows the left or top edge, one shows the right or bottom edge, and the default `{ "x": 0.5, "y": 0.5 }` centers the crop. Each shot can frame the same asset differently. Contain mode keeps the crop stored for switching back to cover.
+
+Each shot can independently set `zoom.direction` (in, out, off) and `pan.direction` (left, right, up, down, off). Both effects are optional. Their `amount` is a fraction from 0.01 to 0.5. A pan of 0.1 travels 10% of the frame. Set the shot’s `direction` to `"still"` to disable parallax while using these effects.
 
 `files` resolves relative to the project file. Use a new output filename for each export. A soundtrack or voiceover uses an entry under `project.music` or `project.voiceover`, for example `{"assetId":"voice","startSeconds":0,"gainDb":0}`, and a corresponding file mapping. Playgrounds and product hosts supply IDs and use their own file resolver. Existing generation templates and `simple-video.json` recipes still use `plan` and `create`.
 

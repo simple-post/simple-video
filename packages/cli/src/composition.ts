@@ -18,6 +18,7 @@ import {
 } from "./render.js";
 import { exists } from "./runtime.js";
 import { atomic, command, fileHash, withLock } from "./io.js";
+import { cameraMove } from "./camera.js";
 import { mixTracks } from "./tracks.js";
 
 export { RENDER_VERSION } from "./render.js";
@@ -27,6 +28,7 @@ export type RenderOptions = {
   root: string;
   profile: Profile;
   progress?: (shot: number, total: number) => void;
+  onStage?: (message: string) => void;
 };
 
 /** Trusted host boundary. Only the host resolves asset IDs to local files. */
@@ -65,6 +67,7 @@ export async function renderProject(
       spec.video.fps = FPS;
       spec.video.audio = "silent";
       const assets: Record<string, string> = Object.create(null);
+      options.onStage?.("Preparing photos");
       const normalized = resolve(root, "normalized");
       await mkdir(normalized, { recursive: true });
       for (const id of new Set(project.shots.map((s) => s.assetId))) {
@@ -89,7 +92,16 @@ export async function renderProject(
       const clips: string[] = [];
       for (const [index, shot] of project.shots.entries()) {
         options.progress?.(index + 1, project.shots.length);
+        const stage = (message: string) =>
+          options.onStage?.(
+            project.shots.length > 1
+              ? `Shot ${index + 1} of ${project.shots.length} · ${message}`
+              : message,
+          );
+        stage("Checking saved shot");
+        const camera = cameraMove(shot);
         const scene: Scene = {
+          ...(camera && { camera }),
           id: shot.id,
           assets: [shot.assetId],
           layout: "full",
@@ -116,11 +128,23 @@ export async function renderProject(
           parallaxFit: shot.fit,
           parallaxIntensity: shot.intensity,
         };
-        clips.push(await renderScene(scene, assets, { ...spec, video }, cache));
+        clips.push(
+          await renderScene(
+            scene,
+            assets,
+            { ...spec, video },
+            cache,
+            undefined,
+            stage,
+          ),
+        );
       }
       const duration = totalFrames(project) / FPS;
+      options.onStage?.("Assembling video");
       const output = await assemble(clips, duration, spec, work);
+      if (tracks.length) options.onStage?.("Mixing audio");
       await mixTracks(output, duration, tracks);
+      options.onStage?.("Checking the finished video");
       const report = await validateMedia(output, spec, duration);
       const poster = resolve(work, "poster.jpg");
       const posterSize = videoDimensions(project.aspectRatio, "preview");

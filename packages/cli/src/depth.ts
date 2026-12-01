@@ -47,6 +47,7 @@ export async function depthMap(
   image: Buffer,
   root: string,
   estimate?: DepthEstimator,
+  stage?: (message: string) => void,
 ): Promise<Buffer> {
   const signature = hash(stable({ image: hash(image), depth: DEPTH_VERSION }));
   await mkdir(root, { recursive: true });
@@ -56,11 +57,13 @@ export async function depthMap(
   );
   if (receipt && (await fileHash(file).catch(() => "")) === receipt.sha256) {
     const { readFile } = await import("node:fs/promises");
+    stage?.("Reusing saved depth map");
     return readFile(file);
   }
-  const map = await (estimate ?? (await prepareDepth(runtimePaths().models)))(
-    image,
-  );
+  if (!estimate && !estimator) stage?.("Loading the depth model");
+  const infer = estimate ?? (await prepareDepth(runtimePaths().models));
+  stage?.("Estimating the photo’s depth map");
+  const map = await infer(image);
   await atomic(file, map);
   await writeJson(`${file}.json`, {
     signature,

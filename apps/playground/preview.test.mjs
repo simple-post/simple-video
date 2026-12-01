@@ -347,3 +347,96 @@ test(
     );
   },
 );
+
+test(
+  "camera controls combine effects and report the active server stage",
+  { timeout: 30000 },
+  async (t) => {
+    const { page, url } = await openStudio(t);
+    const bytes = await sharp({
+      create: { width: 160, height: 80, channels: 3, background: "#337799" },
+    })
+      .png()
+      .toBuffer();
+    const asset = await (
+      await fetch(url + "/api/assets", {
+        method: "POST",
+        headers: { "X-Simple-Video": "1", "Content-Type": "image/png" },
+        body: bytes,
+      })
+    ).json();
+    const initial = { ...createShot("one", asset.id), direction: "still" };
+    await page.addInitScript(
+      (saved) => {
+        if (!localStorage.getItem("simple-video.studio.v1"))
+          localStorage.setItem("simple-video.studio.v1", JSON.stringify(saved));
+      },
+      {
+        project: {
+          schemaVersion: 1,
+          name: "Motion",
+          shots: [initial, { ...initial, id: "two" }],
+        },
+        assets: { [asset.id]: asset },
+      },
+    );
+    let activeStage = "Estimating the photo’s depth map";
+    await page.route("**/api/renders", (route) =>
+      route.fulfill({
+        json: { state: "running", id: "test", progress: activeStage },
+      }),
+    );
+    await page.route("**/api/renders/test", (route) =>
+      route.fulfill({
+        json: { state: "running", id: "test", progress: activeStage },
+      }),
+    );
+    await page.goto(url);
+    await page.getByLabel("Parallax direction").selectOption("left");
+    await page
+      .getByRole("combobox", { name: "Zoom", exact: true })
+      .selectOption("out");
+    await page
+      .getByRole("combobox", { name: "Pan", exact: true })
+      .selectOption("down");
+    const amount = page.getByRole("slider", { name: /Zoom amount/ });
+    await amount.focus();
+    await amount.press("ArrowRight");
+    await page
+      .getByRole("button", { name: "Apply timing and motion to all" })
+      .click();
+    await page.getByRole("button", { name: "Select shot 2" }).click();
+    await page.getByText(activeStage, { exact: true }).waitFor();
+    activeStage = "Rendering parallax frames from the depth map";
+    await page.getByText(activeStage, { exact: true }).waitFor();
+    assert.equal(
+      await page.getByLabel("Parallax direction").inputValue(),
+      "left",
+    );
+    assert.equal(await amount.inputValue(), "16");
+    assert.equal(
+      await page
+        .getByRole("combobox", { name: "Pan", exact: true })
+        .inputValue(),
+      "down",
+    );
+    await page.getByLabel("Parallax direction").selectOption("still");
+    await page
+      .getByRole("combobox", { name: "Zoom", exact: true })
+      .selectOption("off");
+    await page.reload();
+    await page.getByRole("button", { name: "Select shot 2" }).click();
+    assert.equal(
+      await page
+        .getByRole("combobox", { name: "Zoom", exact: true })
+        .inputValue(),
+      "off",
+    );
+    assert.equal(
+      await page
+        .getByRole("combobox", { name: "Pan", exact: true })
+        .inputValue(),
+      "down",
+    );
+  },
+);

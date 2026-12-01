@@ -190,8 +190,8 @@ export async function createPlayground({
             root: join(root, "cache"),
             files,
             profile,
-            progress: (shot, total) => {
-              job.progress = `Shot ${shot} of ${total}`;
+            onStage: (message) => {
+              job.progress = message;
             },
           });
           try {
@@ -200,6 +200,7 @@ export async function createPlayground({
           } finally {
             await result.dispose();
           }
+          delete job.progress;
           Object.assign(job, {
             state: "ready",
             url: "/renders/" + id + ".mp4",

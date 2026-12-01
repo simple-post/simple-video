@@ -1,3 +1,4 @@
+import { cameraFilter, cameraStage } from "./camera.js";
 import { mixTracks } from "./tracks.js";
 import sharp from "sharp";
 import { resolve } from "node:path";
@@ -146,6 +147,7 @@ export async function renderScene(
   spec: Spec,
   root: string,
   estimateDepth?: DepthEstimator,
+  stage?: (message: string) => void,
 ): Promise<string> {
   await mkdir(root, { recursive: true });
   const contents = await Promise.all(
@@ -180,8 +182,10 @@ export async function renderScene(
   const output = resolve(root, `${signature}.mp4`);
   const receipt = `${output}.json`;
   const cached = await readJson<{ sha256: string }>(receipt).catch(() => null);
-  if (cached && (await fileHash(output).catch(() => "")) === cached.sha256)
+  if (cached && (await fileHash(output).catch(() => "")) === cached.sha256) {
+    stage?.("Reusing rendered shot");
     return output;
+  }
   const { width, height, fps } = spec.video;
   const frames = Math.round(scene.duration * fps);
   if (Math.abs(frames / fps - scene.duration) > 0.00001)
@@ -200,6 +204,7 @@ export async function renderScene(
       textFile,
       output,
       estimateDepth,
+      stage,
     );
     await writeJson(receipt, {
       signature,
@@ -217,6 +222,7 @@ export async function renderScene(
         content,
         resolve(root, "depth"),
         estimateDepth,
+        stage,
       );
       panels.push(
         await depthPanel(
@@ -230,6 +236,7 @@ export async function renderScene(
       );
     }
     const temporary = `${output}.tmp.mp4`;
+    stage?.("Rendering parallax frames");
     await encodeParallax(panels, motionVideo, frames, textFile, temporary, {
       direction: scene.panDirection,
       zoomIntro: scene.zoomIntro,
@@ -244,32 +251,50 @@ export async function renderScene(
     });
     return output;
   }
+  stage?.(scene.camera ? cameraStage(scene.camera) : "Rendering photo");
+  // Keep source detail when the virtual camera crops into a large photo.
+  const baseWidth = scene.camera ? width * 2 : width;
+  const baseHeight = scene.camera ? height * 2 : height;
   let base: Buffer;
   if (scene.layout === "split") {
     const halves = await Promise.all(
       contents.map((b) =>
         sharp(b)
-          .resize(width, height / 2, { fit: "cover" })
+          .resize(baseWidth, baseHeight / 2, { fit: "cover" })
           .png()
           .toBuffer(),
       ),
     );
     base = await sharp({
-      create: { width, height, channels: 3, background: "#101010" },
+      create: {
+        width: baseWidth,
+        height: baseHeight,
+        channels: 3,
+        background: "#101010",
+      },
     })
       .composite(
-        halves.map((input, i) => ({ input, top: (i * height) / 2, left: 0 })),
+        halves.map((input, i) => ({
+          input,
+          top: (i * baseHeight) / 2,
+          left: 0,
+        })),
       )
       .png()
       .toBuffer();
   } else {
     const image =
       spec.video.parallaxFit === "contain"
-        ? sharp(contents[0]!).resize(width, height, {
+        ? sharp(contents[0]!).resize(baseWidth, baseHeight, {
             fit: "contain",
             background: "#141824",
           })
-        : await coverImage(contents[0]!, width, height, scene.cropPosition);
+        : await coverImage(
+            contents[0]!,
+            baseWidth,
+            baseHeight,
+            scene.cropPosition,
+          );
     base = await image.png().toBuffer();
   }
   const baseFile = resolve(root, `${signature}-base.png`);
@@ -278,7 +303,10 @@ export async function renderScene(
     spec.video.motion === "zoom"
       ? `1+0.055*on/${Math.max(1, frames - 1)}`
       : "1";
-  const filter = `[0:v]scale=${width * 2}:${height * 2},zoompan=z='${zoom}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=${frames}:s=${width}x${height}:fps=${fps},setsar=1[bg];[bg][1:v]overlay=0:0:shortest=1,format=yuv420p[v]`;
+  const movement = scene.camera
+    ? cameraFilter(scene.camera, width, height, fps, frames, frames)
+    : `scale=${width * 2}:${height * 2},zoompan=z='${zoom}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=${frames}:s=${width}x${height}:fps=${fps},setsar=1`;
+  const filter = `[0:v]${movement}[bg];[bg][1:v]overlay=0:0:shortest=1,format=yuv420p[v]`;
   const temporary = `${output}.tmp.mp4`;
   await command("ffmpeg", [
     "-hide_banner",

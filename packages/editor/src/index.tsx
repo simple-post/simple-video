@@ -426,7 +426,7 @@ export function VideoEditor({
             onClick={() => void exportVideo()}
           >
             <FileVideo aria-hidden="true" />
-            {rendering ? activity : "Export MP4"}
+            {rendering ? "Exporting…" : "Export MP4"}
           </button>
           {exported && (
             <a href={exported.url} download={(value.name || "video") + ".mp4"}>
@@ -436,6 +436,11 @@ export function VideoEditor({
           )}
         </div>
       </header>
+      {rendering && (
+        <p className="sv-export-status" role="status">
+          Export · {activity}
+        </p>
+      )}
       {error && (
         <p role="alert" className="sv-error">
           {error}
@@ -634,6 +639,8 @@ export function VideoEditor({
                     frames: shot.frames,
                     direction: shot.direction,
                     intensity: shot.intensity,
+                    zoom: shot.zoom,
+                    pan: shot.pan,
                     fit: shot.fit,
                   })),
                 })

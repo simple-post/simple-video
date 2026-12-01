@@ -473,6 +473,40 @@
   padding: 1rem 0;
   border-top: 1px solid var(--_sv-border);
 }
+.sv-motion {
+  display: grid;
+  gap: 0.65rem;
+  min-width: 0;
+  margin: 0.15rem 0;
+  padding: 0.65rem 0.75rem 0.8rem;
+  border: 1px solid var(--_sv-border);
+  border-radius: 7px;
+}
+.sv-motion legend {
+  padding: 0 0.35rem;
+  font-weight: 600;
+  font-size: 0.79rem;
+}
+.sv-depth-hint {
+  color: var(--_sv-muted);
+  font-size: 0.73rem;
+  line-height: 1.45;
+}
+.sv-motion-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+.sv-export-status {
+  margin: 0;
+  padding: 0.5rem 1rem;
+  color: var(--_sv-text);
+  background: var(--_sv-panel);
+  font: 0.76rem/1.5 var(--_sv-mono);
+}
+.sv-status span:last-child {
+  flex-shrink: 0;
+}
 .sv-inspect h3 {
   display: flex;
   gap: 0.55rem;

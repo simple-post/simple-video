@@ -107,7 +107,12 @@ function Studio() {
         let job = await post("api/renders", { project, profile }, signal);
         while (job.state !== "ready") {
           if (job.state === "failed") throw Error(job.error);
-          onProgress(job.progress ?? "Queued");
+          onProgress(
+            job.progress ??
+              (job.state === "queued"
+                ? "Waiting in render queue"
+                : "Preparing render"),
+          );
           await new Promise((resolve) => setTimeout(resolve, 350));
           signal.throwIfAborted();
           job = await request("api/renders/" + job.id, { signal });

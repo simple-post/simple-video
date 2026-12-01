@@ -38,6 +38,10 @@ export function EditorPreview({
 }) {
   const [shown, setShown] = useState<Take>();
   const [rendered, setRendered] = useState<Take>();
+  const [progress, setProgress] = useState<{
+    revision: string;
+    message: string;
+  }>();
   const [failure, setFailure] = useState<{
     revision: string;
     message: string;
@@ -74,9 +78,12 @@ export function EditorPreview({
           JSON.parse(recipe),
           "preview",
           controller.signal,
-          () => {},
+          (message) => {
+            if (!controller.signal.aborted) setProgress({ revision, message });
+          },
         );
         if (!controller.signal.aborted) {
+          setProgress({ revision, message: "Loading video preview" });
           setFailure(undefined);
           setRendered({ revision, framing, video });
         }
@@ -219,9 +226,11 @@ export function EditorPreview({
                 ? "Preview unavailable"
                 : shown?.revision === revision
                   ? "Ready to play"
-                  : shown
-                    ? "Updating preview…"
-                    : "Rendering preview…"}
+                  : progress?.revision === revision
+                    ? progress.message
+                    : shown
+                      ? "Updating preview…"
+                      : "Rendering preview…"}
         </span>
         <span>
           {new Date(seconds * 1000).toISOString().slice(14, 19)} · {ratio} · 30

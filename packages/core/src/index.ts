@@ -40,12 +40,25 @@ export const speechSchema = z.strictObject({
   voice: z.enum(voices),
 });
 export type Speech = z.infer<typeof speechSchema>;
+const motionAmount = z.number().min(0.01).max(0.5);
 export const shotSchema = z.strictObject({
   id: assetId,
   assetId,
   frames: z.number().int().min(15).max(450),
   direction: z.enum(directions),
   intensity: z.number().min(0.01).max(0.5),
+  zoom: z
+    .strictObject({
+      direction: z.enum(["off", "in", "out"]),
+      amount: motionAmount,
+    })
+    .optional(),
+  pan: z
+    .strictObject({
+      direction: z.enum(["off", "left", "right", "up", "down"]),
+      amount: motionAmount,
+    })
+    .optional(),
   fit: z.enum(["cover", "contain"]),
   cropPosition: cropPositionSchema.optional(),
   caption: z.string().max(300),

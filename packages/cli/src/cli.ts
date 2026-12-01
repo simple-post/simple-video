@@ -337,6 +337,7 @@ program
       root: join(root(), "compositions"),
       profile: o.preview ? "preview" : "export",
       progress: (shot, total) => log({ stage: "render", shot, total }),
+      onStage: (message) => log({ stage: "render-progress", message }),
     });
     await copyFile(media.output, path, constants.COPYFILE_EXCL);
     result({ ...media, output: path, paidRequests: 0 });

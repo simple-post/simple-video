@@ -1,3 +1,4 @@
+import type { CameraMove } from "./camera.js";
 import type { CropPosition } from "@simple-post/video-core";
 import { z } from "zod";
 import {
@@ -215,6 +216,7 @@ export type Scene = {
   labels?: string[];
   captionPosition?: "top" | "bottom";
   cropPosition?: CropPosition;
+  camera?: CameraMove;
   captionStyle?: "classic-count" | "confession";
   panDirection?: 1 | -1;
   zoomIntro?: { duration: number; factor: number };

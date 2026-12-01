@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added adjustable per-shot zoom and pan, composable with depth parallax, and live processing stages in the preview and export.
+
 - Added a portable photo project format, an embeddable React editor and a local upload, preview and MP4 export playground.
 - Added explicit agent-generated images with `init --agent-image` and key-free local rendering.
 - Added optional OpenAI narration, reusable WAV voiceovers and music mixing.
