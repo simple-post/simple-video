@@ -6,7 +6,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 function metadata(tag: string, version: string) {
-  const module = resolve("scripts/release.mjs");
+  const module = resolve("../../scripts/release.mjs");
   const source = `import {releaseMetadata} from ${JSON.stringify(pathToFileURL(module).href)}; const p=${readFileSync("package.json", "utf8")}; p.version=${JSON.stringify(version)}; console.log(JSON.stringify(releaseMetadata(${JSON.stringify(tag)},p)));`;
   return JSON.parse(
     execFileSync(process.execPath, ["--input-type=module", "-e", source], {
@@ -46,7 +46,9 @@ test("the executable reports the version that npm will publish", () => {
 });
 
 test("registry verification waits for propagation and rejects mismatched artifacts", () => {
-  const module = pathToFileURL(resolve("scripts/verify-published.mjs")).href;
+  const module = pathToFileURL(
+    resolve("../../scripts/verify-published.mjs"),
+  ).href;
   const source = `
     import assert from 'node:assert/strict';
     import {verifyPublished} from ${JSON.stringify(module)};

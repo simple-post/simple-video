@@ -162,10 +162,10 @@ export function resultText(command: string, data: any): string {
         : `Authentication preview only. No changes made.\n${data.authentication.choices.map((c: Fields) => `  ${c.storage}: ${c.label}${c.recommended ? " (recommended)" : ""}`).join("\n")}`;
     if (!data.executed)
       return `${setupPreview(data)}${data.authentication ? `\n\nCredential storage: ${data.authentication.selected ?? "choose during setup"}\n${data.authentication.choices.map((c: Fields) => `  ${c.storage}: ${c.label}`).join("\n")}` : ""}\n\nPreview only. Nothing was downloaded or installed.`;
-    return `Setup complete.\n  Runtime: ${data.paths.home}${data.authentication ? `\n  Credential storage: ${data.authentication.label}` : ""}\n\nNext: ${data.next}\nFor generated photos: simple-video auth login`;
+    return `Setup complete.\n  Runtime: ${data.paths.home}${data.authentication ? `\n  Credential storage: ${data.authentication.label}` : ""}\n\nNext: ${data.next}\nAgent-generated images: init --agent-image PATH. OpenAI image generation or narration: simple-video auth login.`;
   }
   if (command === "init")
-    return `Project created.\n  Folder: ${data.directory}\n  Recipe: ${data.recipe}\n  Photos: ${data.sourcePhotos ? `${data.sourcePhotos.length} existing photo(s)` : data.local ? "local demo artwork" : "AI generation; use auth login once"}${data.local ? "" : `\n\nImage descriptions (${data.promptLocation} in simple-video.json):\n${(data.descriptions ?? []).map((d: Fields) => `  ${d.id}: ${d.prompt}`).join("\n")}`}\n\nNext: ${data.next}`;
+    return `Project created.\n  Folder: ${data.directory}\n  Recipe: ${data.recipe}\n  Photos: ${data.sourcePhotos ? `${data.sourcePhotos.length} existing photo(s)` : data.local ? "local demo artwork" : "OpenAI image generation; use auth login for this provider"}${data.local ? "" : `\n\nImage descriptions (${data.promptLocation} in simple-video.json):\n${(data.descriptions ?? []).map((d: Fields) => `  ${d.id}: ${d.prompt}`).join("\n")}`}\n\nNext: ${data.next}`;
   if (command === "plan" || (command === "create" && data.executed === false)) {
     const rows = [
       data.name,
@@ -252,6 +252,12 @@ export function resultText(command: string, data: any): string {
   }
   if (command === "export")
     return `Video exported.\n  Video: ${data.video}\n  Metadata: ${data.manifest}\n\n${data.next}`;
+  if (command === "compose")
+    return `Video exported to ${data.output} (${data.report.frames} frames).`;
+  if (command === "narrate")
+    return data.executed
+      ? `AI-generated narration saved to ${data.output}`
+      : data.next;
   if (command === "skill")
     return `Agent skill: ${data.destination ?? data.source}\n  Entry: ${data.entry}`;
   // Schemas remain JSON even in human mode so they can be pasted into an editor.

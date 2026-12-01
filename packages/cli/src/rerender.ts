@@ -74,6 +74,12 @@ export async function rerender(
         video: spec.video,
         soundtrack: spec.soundtrack,
         audioLufs: spec.audioLufs,
+        ...(spec.voiceover
+          ? {
+              voiceover: spec.voiceover,
+              voiceoverHash: await fileHash(spec.voiceover.file),
+            }
+          : {}),
         recordedAssets: await soundtrackAssets(spec.soundtrack),
         scenes,
         assets: run.plan.assets.map((a) => run.assets[a.id]!.sha256),

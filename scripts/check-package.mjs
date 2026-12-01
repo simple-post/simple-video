@@ -5,7 +5,10 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 
 const pkg = JSON.parse(
-  readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+  readFileSync(
+    new URL("../packages/cli/package.json", import.meta.url),
+    "utf8",
+  ),
 );
 assert.equal(pkg.private, undefined, "Remove private before publishing");
 assert.equal(pkg.publishConfig.access, "public");
@@ -16,7 +19,16 @@ try {
   pack = JSON.parse(
     execFileSync(
       "npm",
-      ["pack", "--dry-run", "--ignore-scripts", "--json", "--cache", cache],
+      [
+        "pack",
+        "--workspace",
+        "@simple-post/video",
+        "--dry-run",
+        "--ignore-scripts",
+        "--json",
+        "--cache",
+        cache,
+      ],
       { encoding: "utf8", maxBuffer: 2_000_000 },
     ),
   )[0];
@@ -72,3 +84,34 @@ console.log(
     validated: true,
   }),
 );
+
+for (const workspace of ["core", "editor"]) {
+  const [library] = JSON.parse(
+    execFileSync(
+      "npm",
+      [
+        "pack",
+        "-w",
+        "@simple-post/video-" + workspace,
+        "--dry-run",
+        "--ignore-scripts",
+        "--json",
+      ],
+      { encoding: "utf8" },
+    ),
+  );
+  const names = library.files.map((file) => file.path);
+  for (const entry of [
+    "dist/index.js",
+    "dist/index.d.ts",
+    "LICENSE",
+    ...(workspace === "editor" ? ["src/style.css"] : []),
+  ])
+    assert.ok(names.includes(entry), library.name + " missing " + entry);
+  assert.ok(
+    names.every((path) =>
+      /^(dist\/|src\/style\.css$|LICENSE$|README.md$|package.json$)/.test(path),
+    ),
+    "Unexpected browser package file",
+  );
+}

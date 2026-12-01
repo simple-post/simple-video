@@ -38,6 +38,7 @@ export async function readRecipe(file: string): Promise<Spec> {
         resolve(base, path),
       ]),
     );
+  if (spec.voiceover) spec.voiceover.file = resolve(base, spec.voiceover.file);
   if (spec.soundtrack?.track)
     spec.soundtrack.track.file = resolve(base, spec.soundtrack.track.file);
   for (const cue of spec.soundtrack?.recordedCues ?? [])
@@ -49,6 +50,7 @@ export function recipePlan(spec: Spec) {
   return {
     ...plan,
     paidImageRequests: spec.image.files ? 0 : plan.assets.length,
+    ...(spec.imageOrigin ? { imageOrigin: spec.imageOrigin } : {}),
     assetIds: plan.assets.map((a) => a.id),
     imageSource: spec.image.files ? "local" : "openai",
     // Local recipes keep prompts only so switching back to generation stays
@@ -84,6 +86,8 @@ export function describeImages(spec: Spec) {
 }
 export type InitContent = {
   photos?: string[];
+  agentImages?: boolean;
+  voiceover?: string;
   prompts?: string[];
   captions?: string[];
   duration?: number;
@@ -282,6 +286,12 @@ export async function initProject(
         shot.prompt = `Local demo artwork: geometric mountains (photos/shot-${i}.png)`;
       });
   }
+  if (content.agentImages) spec.imageOrigin = "agent";
+  if (content.voiceover)
+    spec.voiceover = {
+      file: relative(dir, resolve(content.voiceover)),
+      gainDb: 0,
+    };
   await writeJson(recipe, spec);
   for (const [name, content] of [
     [

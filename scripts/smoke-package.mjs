@@ -16,7 +16,10 @@ if (!tarball)
     "Usage: node scripts/smoke-package.mjs /absolute/path/to/package.tgz",
   );
 const expected = JSON.parse(
-  readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+  readFileSync(
+    new URL("../packages/cli/package.json", import.meta.url),
+    "utf8",
+  ),
 );
 const directory = mkdtempSync(join(tmpdir(), "simple-video-package-"));
 const env = {
@@ -39,6 +42,7 @@ try {
       "--omit=dev",
       "--no-audit",
       "--no-fund",
+      ...process.argv.slice(3).map((file) => resolve(file)),
       resolve(tarball),
     ],
     { env, stdio: ["ignore", "pipe", "pipe"], timeout: 180_000 },
@@ -49,6 +53,29 @@ try {
   );
   assert.equal(installed.name, expected.name);
   assert.equal(installed.version, expected.version);
+  if (process.argv.length >= 5) {
+    execFileSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `
+      import assert from "node:assert/strict";
+      import {createShot, totalFrames} from "@simple-post/video-core";
+      import {VideoEditor, VideoPlayer} from "@simple-post/video-editor";
+      import {createElement} from "react";
+      import {renderToString} from "react-dom/server";
+      const shot=createShot("s1","photo");
+      const value={schemaVersion:1,name:"Test cut",shots:[shot]};
+      assert.equal(totalFrames(value),60);
+      assert.match(renderToString(createElement(VideoEditor,{value,assets:{},host:{},onChange(){}})), /Storyboard/);
+      assert.equal(typeof VideoPlayer,"function");
+      await import("@simple-post/video/renderer");
+    `,
+      ],
+      { env, cwd: prefix },
+    );
+  }
   const binary = join(installedRoot, "bin", "run.js");
   const invoke = (args) =>
     execFileSync(process.execPath, [binary, ...args], {

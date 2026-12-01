@@ -1,6 +1,6 @@
 # Architecture
 
-Simple Video is a local TypeScript CLI with a separately installed Python renderer. It includes reusable templates and original test fixtures.
+The npm workspace contains a portable project schema, React editor, local browser host and a TypeScript CLI with a separately installed Python renderer. It includes reusable templates and original test fixtures.
 
 ```text
 recipe JSON
@@ -14,7 +14,11 @@ recipe JSON
     → MP4, contact sheet, run receipts and local export
 ```
 
-## Boundaries
+## Package boundaries
+
+`packages/core` defines the portable project format for UI and agents. `packages/editor` exports the controlled React component and video player. `packages/cli` owns the native pipeline, CLI and server-side narration provider. The `@simple-post/video/renderer` entry point reuses the native scene renderer and mixer for portable projects. `apps/playground` implements the local browser host and job queue. See [the editor host interface](editor.md).
+
+## CLI modules
 
 - `cli.ts`: commands, explicit setup approval, progress and error handling.
 - `terminal.ts`: readable output, setup/content prompts, hidden key entry and explicit JSON mode for automation.
@@ -38,6 +42,6 @@ Generation responses and local receipts may contain prompts and provider usage. 
 
 ## Scope of this preview
 
-There is no prompt-to-idea agent, hosted renderer, general AI-video synthesis, scheduling service or social publishing inside this CLI. It produces controlled photo animations. Content selection and final review remain with the user. SimplePost handles publishing separately. Input files are local trusted project files, not a sandbox for hostile multi-tenant workloads.
+The standalone playground binds to loopback. There is no production hosted renderer, general AI-video synthesis, scheduling service or social publishing inside this CLI. It produces controlled photo animations. Content selection and final review remain with the user. SimplePost handles publishing separately. Input files are local trusted project files, not a sandbox for hostile multi-tenant workloads.
 
 The preview has macOS runtime/render verification and portable Node/FFmpeg regression tests. Cross-platform GPU validation, a frozen transitive Python lock and broader image-provider adapters remain future work.

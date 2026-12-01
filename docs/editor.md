@@ -1,0 +1,112 @@
+# Photo editor, browser playground and narration
+
+## Start the playground
+
+From a checkout, run `npm ci` and `npm run dev` with Node.js 24+, FFmpeg and ffprobe on PATH. Open the printed address, normally `http://127.0.0.1:4173`. On later runs `npm run playground` starts the built app. For real depth parallax, use the same [renderer setup](setup.md) as the CLI. You can try **Still** before installing DepthFlow. The server never substitutes another motion engine.
+
+1. Choose photos or drop them onto the preview. The initial duration is two seconds per shot. Drag storyboard thumbnails or use **Move earlier** and **Move later**. Repeating an image creates an independent shot.
+2. Scrub or play the selected shot, change its text, framing, duration and camera motion, or apply timing and motion to all shots. Shot previews omit the soundtrack. **Full cut** renders the entire timeline with music and voiceover. Changed settings are debounced and stale previews are discarded.
+3. Select one of the two original 30-second instrumental scores, or upload a soundtrack you have permission to use. Adjust its excerpt start, volume and credit. Short music ends naturally. A voiceover starts with the video and must fit the cut. For a longer take, extend the shots or shorten the script.
+4. Select **Export MP4**, then **Download MP4**. Export uses 1080 × 1920 at 30 fps. A preview uses 360 × 640. Each uses the native camera, captions and FFmpeg composition.
+
+The browser saves the latest cut and asset references in local storage. Source assets and results stay in `.simple-video/studio` under the directory you started the server from. Keep that folder to reopen a cut, or set `SIMPLE_VIDEO_STUDIO_DIR` before starting. The server binds to loopback. `PORT` changes the listener. It uses a single render queue and file-backed output cache. Completed jobs survive a server restart. Resubmit an interrupted job to resume from cached scenes. This local app is for trusted users on their own computer.
+
+## Embed the React editor
+
+Depend on `@simple-post/video-core` and `@simple-post/video-editor` and provide React and React DOM. Both packages have browser-safe ESM entry points and TypeScript declarations. Before the packages are released, install locally built tarballs. From the repository root:
+
+```sh
+npm run build
+npm pack -w @simple-post/video-core
+npm pack -w @simple-post/video-editor
+```
+
+Install both tarball paths together in the consuming app. Render the editor in a React client component:
+
+```tsx
+import { useState } from "react";
+import { createShot, type VideoProject } from "@simple-post/video-core";
+import {
+  VideoEditor,
+  type EditorAsset,
+  type VideoHost,
+} from "@simple-post/video-editor";
+import "@simple-post/video-editor/style.css";
+
+export function EditCut({
+  photos,
+  host,
+}: {
+  photos: EditorAsset[];
+  host: VideoHost;
+}) {
+  const [cut, setCut] = useState<VideoProject>(() => ({
+    schemaVersion: 1,
+    name: "Weekend away",
+    shots: photos.map((photo) => createShot(crypto.randomUUID(), photo.id)),
+  }));
+  return (
+    <VideoEditor
+      value={cut}
+      onChange={setCut}
+      host={host}
+      assets={Object.fromEntries(photos.map((photo) => [photo.id, photo]))}
+      onExport={(result, revision) => console.log(revision.name, result.url)}
+    />
+  );
+}
+```
+
+Asset IDs are opaque alphanumeric strings that may include underscores or hyphens. The editor accepts an empty storyboard while authoring. Renderable projects contain 1–12 shots. Each shot stores its length in frames at 30 fps (15–450 frames). Persist the project on change and return authorized preview URLs in the asset map.
+
+Implement `host.render(project, profile, signal, onProgress)` to return a promise of `{url, poster?, credits?}`. A host can pass a `musicLibrary` array of selectable audio assets and provide `upload(file)` and `narrate({text, voice})` to enable manual import and voice synthesis. Each returns `{id, name, url}`. Add returned assets to the host's map. Use stable host callbacks so unrelated re-renders do not restart preview requests. `onExport` receives the completed export and its project snapshot. A host decides whether to attach that result to a post draft or a photo library. `VideoPlayer` is also exported for consumers that need only playback.
+
+The playground demonstrates HTTP transport. An MCP host can implement the same interface with tool calls, keep the project revision on its own backend and pass short-lived media URLs to the widget. Backend hosts can import `renderProject` from `@simple-post/video/renderer`, supply authorized local file paths for the project's asset IDs, and collect its MP4, poster, validation report and credits. Serialize jobs that share a cache directory. Native dependencies and OpenAI credentials belong in that process.
+
+## Render an editor project from the CLI
+
+`simple-video schema --editor --json` returns the complete project/file schema. The same shot model drives both preview and export. Save the following as `cut.json` next to `photo.jpg`:
+
+```json
+{
+  "project": {
+    "schemaVersion": 1,
+    "name": "Afternoon",
+    "shots": [
+      {
+        "id": "first",
+        "assetId": "photo",
+        "frames": 60,
+        "direction": "left",
+        "intensity": 0.105,
+        "fit": "cover",
+        "caption": "Afternoon",
+        "captionPosition": "bottom"
+      }
+    ]
+  },
+  "files": { "photo": "photo.jpg" }
+}
+```
+
+```sh
+simple-video compose cut.json --preview --output preview.mp4
+simple-video compose cut.json --output afternoon.mp4
+```
+
+`files` resolves relative to the project file. Use a new output filename for each export. A soundtrack or voiceover uses an entry under `project.music` or `project.voiceover`, for example `{"assetId":"voice","startSeconds":0,"gainDb":0}`, and a corresponding file mapping. Playgrounds and product hosts supply IDs and use their own file resolver. Existing generation templates and `simple-video.json` recipes still use `plan` and `create`.
+
+## Agent image generation and optional voiceover
+
+An agent with access to an image tool can generate the stills, save the files, and use `init --agent-image PATH` once for each shot. `plan` reports `imageSource: "local"`, `imageOrigin: "agent"` and zero paid image requests. Run `create` directly. Camera photos use `--photo`. To have the CLI itself generate pictures instead, use `--prompt` and explicitly authorize the OpenAI generation with `create --execute`.
+
+Voice generation is independent of the image source. It reads a configured OpenAI key only when requested. A recording you already have can be used directly.
+
+```sh
+simple-video narrate --text "We arrived just before sundown." --voice marin --output voice.wav
+simple-video narrate --text "We arrived just before sundown." --voice marin --output voice.wav --execute
+simple-video init ./evening --agent-image ./dusk.png --duration 6 --voiceover ./voice.wav
+simple-video --project ./evening create --id dusk --output ./export
+```
+
+The first command reports the requested take. The second makes one paid request using the [OpenAI Realtime API](https://developers.openai.com/api/docs/guides/realtime-conversations) and saves a 24 kHz mono WAV. Review the spoken words, especially names and numbers. Disclose that the voice is AI-generated when sharing. In the editor, **Generate AI voiceover** performs this step explicitly. The local host caches successful takes by script, model and voice. Preview and export always reuse the selected WAV. A partial response fails the take. Check provider usage after an interrupted request before generating it again.

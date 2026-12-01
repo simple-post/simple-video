@@ -23,6 +23,13 @@ const common = {
   look: z.string().trim().min(10).max(1500),
   soundtrack: SoundtrackSchema.optional(),
   audioLufs: AudioLufsSchema.optional(),
+  voiceover: z
+    .strictObject({
+      file: z.string().min(1),
+      gainDb: z.number().min(-60).max(0).default(0),
+    })
+    .optional(),
+  imageOrigin: z.literal("agent").optional(),
   image: z
     .object({
       files: z.record(z.string(), z.string().min(1)).optional(),
@@ -328,7 +335,7 @@ export function planExperiment(spec: Spec): Plan {
     assets,
     scenes,
     duration: scenes.reduce((n, s) => n + s.duration, 0),
-    caption: `${spec.name}${spec.image.files ? "" : "\nAI-generated imagery."}${spec.soundtrack?.track ? `\n\n${spec.soundtrack.track.credit}` : ""}`,
+    caption: `${spec.name}${spec.image.files && spec.imageOrigin !== "agent" ? "" : "\nAI-generated imagery."}${spec.soundtrack?.track ? `\n\n${spec.soundtrack.track.credit}` : ""}`,
   };
 }
 export function template(type: Spec["type"]): Spec {

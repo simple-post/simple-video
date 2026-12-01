@@ -1,3 +1,4 @@
+import { mixTracks } from "./tracks.js";
 import sharp from "sharp";
 import { resolve } from "node:path";
 import { mkdir, readFile } from "node:fs/promises";
@@ -215,7 +216,10 @@ export async function renderScene(
       .toBuffer();
   } else
     base = await sharp(contents[0]!)
-      .resize(width, height, { fit: "cover" })
+      .resize(width, height, {
+        fit: spec.video.parallaxFit === "contain" ? "contain" : "cover",
+        background: "#141824",
+      })
       .png()
       .toBuffer();
   const baseFile = resolve(root, `${signature}-base.png`);
@@ -323,6 +327,10 @@ export async function assemble(
   const { rename } = await import("node:fs/promises");
   await rename(temp, out);
   await applySoundtrack(out, duration, spec.soundtrack);
+  if (spec.voiceover)
+    await mixTracks(out, duration, [
+      { ...spec.voiceover, startSeconds: 0, voice: true },
+    ]);
   return masterAudio(out, spec.audioLufs);
 }
 export async function validateMedia(

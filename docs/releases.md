@@ -2,93 +2,18 @@
 
 Package: **`@simple-post/video`**. Executable: **`simple-video`**. Repository: `simple-post/simple-video`.
 
-The process mirrors [`simple-post/core`](https://github.com/simple-post/core/blob/main/.github/workflows/release.yml): a release tag triggers GitHub Actions, the tag must match `package.json`, checks/tests run, and npm publishes using its GitHub OIDC trusted publisher. No long-lived npm token is stored in GitHub.
+The process mirrors [`simple-post/core`](https://github.com/simple-post/core/blob/main/.github/workflows/release.yml): a release tag triggers GitHub Actions, the tag must match the public workspace package versions, checks/tests run, and npm publishes using its GitHub OIDC trusted publisher. No long-lived npm token is stored in GitHub.
 
-## One-time bootstrap
+## Workspace releases
 
-A maintainer must create the package with its first publication before its package Settings are available:
+The root is a private npm workspace. The three release artifacts are `@simple-post/video-core`, `@simple-post/video-editor` and the existing CLI `@simple-post/video`. The library packages and CLI share a version. The CLI keeps the `simple-video` executable name.
 
-```sh
-npm login --scope=@simple-post --auth-type=web
-npm ci
-npm version 0.1.0-rc.0 --no-git-tag-version
-npm run release:check
-# Commit the candidate metadata before publishing; do not push a release tag yet.
-git add package.json package-lock.json
-git commit -m "Prepare video 0.1.0 release candidate"
-git push origin main
-npm publish --access public --tag rc
-```
+Configure the repository's `release.yml` OIDC trusted publisher for each package. New npm package names may need maintainer bootstrap before trusted publishing is available. Perform that setup for the two libraries before the first release tag. The existing CLI has its own publisher configuration. [npm trusted publishers](https://docs.npmjs.com/trusted-publishers/)
 
-Use your own authenticated npm account with publishing access to the `simple-post` organization. Complete any browser/2FA step yourself; do not paste tokens into issues, shell commands or GitHub secrets. The one-time bootstrap uses `0.1.0-rc.0` under the `rc` dist-tag. After configuring trusted publishing below, promote to stable `0.1.0` and let the real release workflow publish it. This verifies OIDC without dummy versions or storing an npm token in GitHub.
-
-After the first publication, configure the trusted publisher using npm's supported CLI (complete any npm browser/passkey prompt):
-
-```sh
-npm trust github @simple-post/video \
-  --repo=simple-post/simple-video --file=release.yml --allow-publish --yes
-npm trust list @simple-post/video --json
-```
-
-The equivalent npm Settings → Trusted publishing fields are:
-
-| Field             | Value                                                                  |
-| ----------------- | ---------------------------------------------------------------------- |
-| Organization/user | `simple-post`                                                          |
-| Repository        | `simple-video`                                                         |
-| Workflow filename | `release.yml`                                                          |
-| Environment       | Leave empty (the workflow does not use an environment)                 |
-| Allowed actions   | Enable direct `npm publish`; leave stage publishing as provided by npm |
-
-Once the publisher is configured, commit/push the stable version and release it through CI:
-
-```sh
-npm version 0.1.0 --no-git-tag-version
-npm run release:check
-git add package.json package-lock.json
-git commit -m "Release video 0.1.0"
-git push origin main
-git tag video-v0.1.0
-git push origin video-v0.1.0
-```
-
-New publisher configurations must complete a successful publish within npm's activation window (currently two days). Validate it with the next real, authorized release; do not invent a version just to test authentication. If it expires, recreate the configuration before the next release.
-
-npm generates provenance automatically for public packages published from a public GitHub repository through trusted publishing. Repository visibility does not change the trusted publisher's repository identity or workflow filename. [npm trusted-publisher documentation](https://docs.npmjs.com/trusted-publishers/#automatic-provenance-generation).
-
-## Subsequent releases
-
-1. Make and review changes. Update the changelog.
-2. Bump the version without creating npm's default `v*` tag:
-
-   ```sh
-   npm version patch --no-git-tag-version
-   npm run release:check
-   git add package.json package-lock.json CHANGELOG.md
-   git commit -m "Release video 0.1.1"
-   git push origin main
-   ```
-
-3. Create and push the matching release tag:
-
-   ```sh
-   git tag "video-v$(node -p 'require("./package.json").version')"
-   git push origin "video-v$(node -p 'require("./package.json").version')"
-   ```
-
-4. Inspect the **Release to npm** workflow. It validates metadata, ensures the tagged commit belongs to main, runs type/format/tests, checks the package allowlist, builds a tarball and publishes that exact tarball. The public registry is queried after publication with bounded retries for npm processing/propagation, and its integrity must match the tested tarball. Verification never repeats the publication.
-5. Verify installation from npm in a fresh directory and update examples/docs when behavior changes. A version on main is not proof that it has shipped.
-
-The runtime `--version` reads `package.json`, so it follows the published version automatically. Tags are immutable release identifiers. Never force-move a release tag or overwrite an npm version; fix forward with a new version if a published artifact is wrong.
-
-## Prereleases
-
-```sh
-npm version 0.2.0-beta.1 --no-git-tag-version
-# Commit version/changelog, push main, then:
-git tag video-v0.2.0-beta.1
-git push origin video-v0.2.0-beta.1
-```
+1. Update all three package versions, the exact internal core dependency in the CLI and editor, and the playground's three workspace dependency versions. Run `npm install --package-lock-only`, update the changelog and run `npm run release:check`. Commit the updated manifests, lockfile and changelog.
+2. Push the reviewed release commit to main and tag it `video-v<version>`. Prereleases such as `video-v1.1.0-beta.1` select the corresponding dist-tag.
+3. CI validates the tag and workspace versions, runs tests and native credential-store checks, builds the three npm tarballs and installs them together in a fresh directory. It exercises the CLI, locally renders a video, exports the bundled skill and imports the renderer and React packages. It publishes the tested artifacts in dependency order and verifies registry integrity for each. A repeated workflow verifies any version already present before continuing.
+4. Verify installation of the CLI and both browser packages from npm. A version on main is not proof that it has shipped. The root `skills/simple-video` directory stays directly installable from GitHub.
 
 | Tag                   | npm dist-tag |
 | --------------------- | ------------ |

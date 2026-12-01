@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Added a portable photo project format, an embeddable React editor and a local upload, preview and MP4 export playground.
+- Added explicit agent-generated images with `init --agent-image` and key-free local rendering.
+- Added optional OpenAI narration, reusable WAV voiceovers and music mixing.
+
 ## 1.0.0 — 2026-11-22
 
 - The README, examples and agent skill use `@simple-post/video@latest` to select the current stable CLI. The skill asks agents to check the version when using an installed copy.

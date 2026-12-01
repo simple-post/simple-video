@@ -1,0 +1,141 @@
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { resolve } from "node:path";
+import sharp from "sharp";
+import {
+  FPS,
+  totalFrames,
+  videoProjectSchema,
+  type VideoProject,
+  type Profile,
+} from "@simple-post/video-core";
+import { template, type Scene } from "./spec.js";
+import {
+  assemble,
+  renderScene,
+  validateMedia,
+  RENDER_VERSION,
+} from "./render.js";
+import { exists } from "./runtime.js";
+import { atomic, command, fileHash, withLock } from "./io.js";
+import { mixTracks } from "./tracks.js";
+
+export { scoreWav } from "./soundtrack.js";
+export type RenderOptions = {
+  files: Readonly<Record<string, string>>;
+  root: string;
+  profile: Profile;
+  progress?: (shot: number, total: number) => void;
+};
+
+/** Trusted host boundary. Only the host resolves asset IDs to local files. */
+export async function renderProject(
+  input: VideoProject,
+  options: RenderOptions,
+) {
+  const project = videoProjectSchema.parse(input);
+  const root = resolve(options.root);
+  const source = (id: string) => {
+    const file = Object.hasOwn(options.files, id) && options.files[id];
+    if (!file) throw new Error("Missing file for asset " + id);
+    return resolve(file);
+  };
+  const tracks = [project.music, project.voiceover].flatMap((track) =>
+    track
+      ? [
+          {
+            ...track,
+            file: source(track.assetId),
+            voice: track === project.voiceover,
+          },
+        ]
+      : [],
+  );
+  return withLock(root, async () => {
+    const work = await mkdtemp(resolve(root, "cut-"));
+    try {
+      const cache = resolve(root, "renders", RENDER_VERSION);
+      const spec = template("story");
+      spec.video.width = options.profile === "preview" ? 360 : 1080;
+      spec.video.height = options.profile === "preview" ? 640 : 1920;
+      spec.video.fps = FPS;
+      spec.video.audio = "silent";
+      const assets: Record<string, string> = Object.create(null);
+      const normalized = resolve(root, "normalized");
+      await mkdir(normalized, { recursive: true });
+      for (const id of new Set(project.shots.map((s) => s.assetId))) {
+        const path = source(id);
+        const output = resolve(normalized, (await fileHash(path)) + ".png");
+        if (!(await exists(output))) {
+          const image = await sharp(path, { limitInputPixels: 100_000_000 })
+            .rotate()
+            .resize({
+              width: 2560,
+              height: 2560,
+              fit: "inside",
+              withoutEnlargement: true,
+            })
+            .toColourspace("srgb")
+            .png()
+            .toBuffer();
+          await atomic(output, image);
+        }
+        assets[id] = output;
+      }
+      const clips: string[] = [];
+      for (const [index, shot] of project.shots.entries()) {
+        options.progress?.(index + 1, project.shots.length);
+        const scene: Scene = {
+          id: shot.id,
+          assets: [shot.assetId],
+          layout: "full",
+          duration: shot.frames / FPS,
+          caption: shot.caption,
+          captionPosition: shot.captionPosition,
+          panDirection:
+            shot.direction === "left" || shot.direction === "diagonal-back"
+              ? -1
+              : 1,
+        };
+        const video = {
+          ...spec.video,
+          motion:
+            shot.direction === "still"
+              ? ("static" as const)
+              : ("parallax" as const),
+          parallaxPath: shot.direction.startsWith("diagonal")
+            ? ("diagonal" as const)
+            : ("pan" as const),
+          parallaxFit: shot.fit,
+          parallaxIntensity: shot.intensity,
+        };
+        clips.push(await renderScene(scene, assets, { ...spec, video }, cache));
+      }
+      const duration = totalFrames(project) / FPS;
+      const output = await assemble(clips, duration, spec, work);
+      await mixTracks(output, duration, tracks);
+      const report = await validateMedia(output, spec, duration);
+      const poster = resolve(work, "poster.jpg");
+      await command("ffmpeg", [
+        "-loglevel",
+        "error",
+        "-i",
+        output,
+        "-frames:v",
+        "1",
+        "-vf",
+        "scale=270:480",
+        poster,
+      ]);
+      return {
+        output,
+        poster,
+        dispose: () => rm(work, { recursive: true, force: true }),
+        report,
+        credits: tracks.map((t) => t.credit).filter(Boolean),
+      };
+    } catch (error) {
+      await rm(work, { recursive: true, force: true });
+      throw error;
+    }
+  });
+}

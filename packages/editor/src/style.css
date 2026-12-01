@@ -1,0 +1,315 @@
+.sv-editor {
+  --sv-ink: #19283d;
+  --sv-muted: #53697a;
+  --sv-line: #ccd8df;
+  --sv-blue: #244dad;
+  --sv-paper: #f6f9fa;
+  --sv-white: #fff;
+  --sv-screen: #253849;
+  background: var(--sv-paper);
+  color: var(--sv-ink);
+  font:
+    15px/1.45 "Inter",
+    system-ui,
+    sans-serif;
+  max-width: 1440px;
+  margin: auto;
+  container-type: inline-size;
+}
+.sv-editor * {
+  box-sizing: border-box;
+}
+.sv-editor :where(button, select, input, textarea, a) {
+  font: inherit;
+  color: inherit;
+}
+.sv-editor :where(button, .sv-file, .sv-actions a) {
+  padding: 0.48rem 0.8rem;
+  border: 1px solid var(--sv-line);
+  background: #fff;
+  border-radius: 6px;
+  cursor: pointer;
+  text-decoration: none;
+}
+.sv-editor button:hover:not(:disabled),
+.sv-editor .sv-file:hover {
+  border-color: var(--sv-blue);
+}
+.sv-editor button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.sv-editor :focus-visible {
+  outline: 3px solid #68a6e3;
+  outline-offset: 2px;
+}
+.sv-editor button.sv-primary,
+.sv-editor .sv-actions a {
+  background: var(--sv-blue);
+  border-color: var(--sv-blue);
+  color: white;
+  font-weight: 650;
+}
+.sv-editor h2,
+.sv-editor h3,
+.sv-editor p {
+  margin: 0;
+}
+.sv-editor h2 {
+  font-size: 1.04rem;
+  letter-spacing: -0.02em;
+}
+.sv-editor h3 {
+  font-size: 1rem;
+}
+.sv-top,
+.sv-viewhead,
+.sv-actions,
+.sv-row,
+.sv-status,
+.sv-tabs {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+.sv-top,
+.sv-viewhead,
+.sv-status {
+  justify-content: space-between;
+}
+.sv-top {
+  padding: 1.4rem clamp(1rem, 3vw, 3rem);
+  background: var(--sv-white);
+  border-bottom: 1px solid var(--sv-line);
+}
+.sv-brand {
+  color: var(--sv-muted);
+  font-size: 0.82rem;
+  font-weight: 650;
+}
+.sv-title {
+  display: block;
+  font:
+    600 clamp(1.35rem, 3vw, 2.1rem)/1.2 "Instrument Sans",
+    system-ui,
+    sans-serif !important;
+  letter-spacing: -0.04em;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  width: min(17em, 40vw);
+}
+.sv-actions,
+.sv-row {
+  flex-wrap: wrap;
+}
+.sv-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(270px, 330px);
+  align-items: start;
+}
+.sv-workbench {
+  padding: 1.3rem clamp(1rem, 3vw, 3rem) 2rem;
+  min-width: 0;
+}
+.sv-viewhead {
+  margin-bottom: 0.8rem;
+  min-height: 2.25rem;
+}
+.sv-viewhead small,
+.sv-status,
+.sv-timeline span {
+  color: var(--sv-muted);
+  font:
+    500 0.78rem "IBM Plex Mono",
+    ui-monospace,
+    monospace;
+}
+.sv-editor .sv-tabs button[aria-pressed="true"] {
+  background: #e2ebfd;
+  border-color: #94ade1;
+  color: #20489f;
+}
+.sv-monitor {
+  display: grid;
+  place-items: center;
+  min-height: 300px;
+  height: clamp(320px, 53vh, 610px);
+  border-radius: 10px;
+  background: var(--sv-screen);
+  background-image: radial-gradient(#415565 1px, transparent 1px);
+  background-size: 12px 12px;
+  overflow: hidden;
+  padding: 0.65rem;
+}
+.sv-frame {
+  height: 100%;
+  max-width: 100%;
+  aspect-ratio: 9/16;
+  background: #16202e;
+  min-height: 0;
+  box-shadow: 0 6px 26px #0e162a50;
+}
+.sv-frame video,
+.sv-frame img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.sv-empty {
+  color: #eef5fb;
+  text-align: center;
+  padding: 1rem;
+}
+.sv-empty p {
+  margin: 0.5rem 0 1.1rem;
+}
+.sv-empty h2 {
+  font-size: 1.55rem;
+}
+.sv-film {
+  font-size: 2.8rem;
+  line-height: 1.3;
+  color: #aac6e3;
+}
+.sv-status {
+  padding: 0.75rem 0 1.6rem;
+}
+.sv-timeline {
+  display: flex;
+  gap: 0.55rem;
+  overflow: auto;
+  min-height: 5rem;
+  border-top: 2px solid #9aafbc;
+  padding: 0.65rem 2px;
+}
+.sv-timeline button {
+  min-width: 85px;
+  width: 110px;
+  padding: 3px;
+  flex-shrink: 0;
+  text-align: left;
+}
+.sv-timeline button[aria-pressed="true"] {
+  border: 2px solid var(--sv-blue);
+  padding: 2px;
+}
+.sv-timeline img {
+  width: 100%;
+  height: 62px;
+  object-fit: cover;
+  display: block;
+  border-radius: 3px;
+}
+.sv-timeline span {
+  display: flex;
+  justify-content: space-between;
+  padding: 0.3rem;
+}
+.sv-layout aside {
+  border-left: 1px solid var(--sv-line);
+  padding: 1.3rem 1.1rem;
+  background: var(--sv-white);
+  min-height: 100%;
+}
+.sv-inspect {
+  display: grid;
+  gap: 0.8rem;
+  padding: 0.9rem 0;
+  border-top: 1px solid var(--sv-line);
+}
+.sv-editor label:not(.sv-file) {
+  display: block;
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+.sv-editor label span {
+  float: right;
+  color: var(--sv-muted);
+}
+.sv-inspect :where(input:not([type="file"]), select, textarea) {
+  display: block;
+  width: 100%;
+  margin-top: 0.25rem;
+  border: 1px solid var(--sv-line);
+  border-radius: 5px;
+  padding: 0.45rem;
+  background: var(--sv-paper);
+}
+.sv-inspect input[type="range"] {
+  accent-color: var(--sv-blue);
+  padding: 0;
+}
+.sv-inspect textarea {
+  min-height: 4rem;
+  resize: vertical;
+}
+.sv-editor .sv-file {
+  position: relative;
+  text-align: center;
+  font-size: 0.86rem;
+}
+.sv-file input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.sv-file:focus-within {
+  outline: 2px solid var(--sv-blue);
+}
+.sv-inspect audio {
+  width: 100%;
+  height: 36px;
+}
+.sv-inspect strong {
+  overflow-wrap: anywhere;
+}
+.sv-inspect summary {
+  font-weight: 650;
+  cursor: pointer;
+}
+.sv-inspect[open] > * + * {
+  margin-top: 0.65rem;
+}
+.sv-inspect p,
+.sv-hint {
+  font-size: 0.85rem;
+  color: var(--sv-muted);
+}
+.sv-hint {
+  padding: 1rem 0;
+}
+.sv-error {
+  padding: 0.7rem 1rem;
+  background: #fff0df;
+  color: #713711;
+  overflow-wrap: anywhere;
+}
+@container (max-width:740px) {
+  .sv-layout {
+    grid-template-columns: 1fr;
+  }
+  .sv-layout aside {
+    border: 0;
+    border-top: 1px solid var(--sv-line);
+  }
+  .sv-top {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+  .sv-workbench {
+    padding: 1rem;
+  }
+  .sv-title {
+    width: 100%;
+  }
+  .sv-monitor {
+    height: 46vh;
+  }
+  .sv-actions {
+    font-size: 0.85rem;
+  }
+}
