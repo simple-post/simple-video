@@ -10,20 +10,24 @@ import sharp from "sharp";
 import { createShot } from "@simple-post/video-core";
 import { createPlayground } from "./server.mjs";
 
-async function openStudio(t) {
+async function openStudio(t, options) {
   const root = await mkdtemp(join(tmpdir(), "video-preview-"));
   const server = await createPlayground({ root });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
+  let browser;
   t.after(async () => {
-    await new Promise((resolve) => server.close(resolve));
-    await rm(root, { force: true, recursive: true });
+    await browser?.close();
+    await new Promise((resolve) => {
+      server.close(resolve);
+      server.closeAllConnections();
+    });
+    await rm(root, { force: true, recursive: true, maxRetries: 5 });
   });
   const url = "http://127.0.0.1:" + server.address().port;
-  const browser = await chromium.launch({ channel: "chrome" });
-  t.after(() => browser.close());
-  const page = await browser.newPage();
-  return { page, url, root };
+  browser = await chromium.launch({ channel: "chrome" });
+  const page = await browser.newPage(options);
+  return { page, url, root, server };
 }
 
 async function seedDraft(page, draft) {
@@ -343,6 +347,10 @@ test(
     assert.ok(
       wide.width < 390 && Math.abs(wide.width / wide.height - 16 / 9) < 0.01,
     );
+    await page
+      .getByRole("group", { name: "Editing panels" })
+      .getByRole("button", { name: "Shot settings" })
+      .click();
     await page.getByLabel("Framing").selectOption("contain");
     assert.equal(
       await page.getByRole("button", { name: "Adjust crop" }).count(),
@@ -437,3 +445,163 @@ test(
     );
   },
 );
+
+test(
+  "phone editing supports touch crop, storyboard ordering, audio and MP4 export",
+  { timeout: 90000 },
+  async (t) => {
+    const { page, url } = await openStudio(t, {
+      viewport: { width: 390, height: 700 },
+      isMobile: true,
+      hasTouch: true,
+      deviceScaleFactor: 1,
+    });
+    await page.goto(url);
+    const bytes = await sharp({
+      create: { width: 500, height: 180, channels: 3, background: "#224662" },
+    })
+      .jpeg()
+      .toBuffer();
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "Choose photos" }).tap();
+    await (
+      await chooser
+    ).setFiles([
+      { name: "one.jpg", mimeType: "image/jpeg", buffer: bytes },
+      { name: "two.jpg", mimeType: "image/jpeg", buffer: bytes },
+    ]);
+    const tools = page.getByRole("group", { name: "Editing panels" });
+    await tools.getByRole("button", { name: "Shot settings" }).tap();
+    await page.getByLabel("Parallax direction").selectOption("still");
+    await page.getByRole("button", { name: "1s", exact: true }).tap();
+    await page
+      .getByRole("combobox", { name: "Zoom", exact: true })
+      .selectOption("out");
+    await page
+      .getByRole("button", { name: "Apply timing and motion to all" })
+      .tap();
+    await tools.getByRole("button", { name: "Storyboard" }).tap();
+    await page.getByRole("button", { name: "Move later" }).tap();
+    assert.equal(
+      await page
+        .getByRole("button", { name: "Select shot 2" })
+        .getAttribute("aria-pressed"),
+      "true",
+    );
+    assert.match(
+      await page.locator(".sv-timeline img").first().getAttribute("src"),
+      /thumbnail=1$/,
+    );
+    await page.getByRole("button", { name: "Adjust crop" }).tap();
+    const crop = page.getByRole("group", { name: "Reposition photo" });
+    await crop.locator("img").evaluate((img) => img.decode());
+    const r = await crop.boundingBox();
+    const cdp = await page.context().newCDPSession(page);
+    const touch = async (type, x) =>
+      cdp.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints: x === undefined ? [] : [{ x, y: r.y + r.height / 2 }],
+      });
+    await touch("touchStart", r.x + r.width * 0.8);
+    await touch("touchMove", r.x + r.width * 0.2);
+    await touch("touchEnd");
+    assert.ok(
+      await crop
+        .locator("img")
+        .evaluate((img) => parseFloat(img.style.objectPosition) > 50),
+    );
+    await page.getByRole("button", { name: "Done", exact: true }).tap();
+    await tools.getByRole("button", { name: "Audio" }).tap();
+    await page.getByLabel("Music library").selectOption({ index: 1 });
+    await page.getByRole("button", { name: "Full cut", exact: true }).tap();
+    await page.getByText("Ready to play", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "Export MP4", exact: true }).tap();
+    const download = page.getByRole("link", { name: "Download MP4" });
+    await download.waitFor();
+    const exported = await page.request.get(
+      new URL(await download.getAttribute("href"), url).href,
+      { headers: { Range: "bytes=0-31" } },
+    );
+    assert.equal(exported.status(), 206);
+    for (const [width, height] of [
+      [320, 568],
+      [844, 390],
+      [390, 700],
+    ]) {
+      await page.setViewportSize({ width, height });
+      assert.ok(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      );
+    }
+    await page.getByLabel("Playground theme").selectOption("simple-photo");
+    await tools.getByRole("button", { name: "Storyboard" }).tap();
+    assert.ok(
+      await page
+        .getByRole("button", { name: "Add photos", exact: true })
+        .isVisible(),
+    );
+  },
+);
+
+test("large phone JPEGs upload at render size and one unreadable file preserves the other shots", async (t) => {
+  const { page, url, server } = await openStudio(t, {
+    viewport: { width: 390, height: 700 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  const { randomBytes } = await import("node:crypto");
+  const width = 3600,
+    height = 1600;
+  const jpeg = await sharp(randomBytes(width * height * 3), {
+    raw: { width, height, channels: 3 },
+  })
+    .withMetadata({ orientation: 6 })
+    .jpeg({ quality: 98 })
+    .toBuffer();
+  await page.route("**/api/renders", (r) =>
+    r.fulfill({
+      json: { state: "running", id: "photo", progress: "Checking photo" },
+    }),
+  );
+  await page.route("**/api/renders/photo", (r) =>
+    r.fulfill({
+      json: { state: "running", id: "photo", progress: "Checking photo" },
+    }),
+  );
+  await page.goto(url);
+  let uploadBytes = 0;
+  server.prependListener("request", (req) => {
+    if (
+      req.url === "/api/assets" &&
+      req.headers["content-type"] === "image/jpeg"
+    )
+      uploadBytes = Number(req.headers["content-length"]);
+  });
+  const sent = page.waitForRequest(
+    (req) =>
+      req.url().endsWith("/api/assets") &&
+      req.headers()["content-type"] === "image/jpeg",
+  );
+  await page.getByLabel("Upload photos").setInputFiles([
+    {
+      name: "corrupt.png",
+      mimeType: "image/png",
+      buffer: Buffer.from("broken"),
+    },
+    { name: "oriented.jpg", mimeType: "image/jpeg", buffer: jpeg },
+  ]);
+  const request = await sent;
+  const asset = await (await request.response()).json();
+  assert.ok(
+    uploadBytes > 0 && uploadBytes < jpeg.length * 0.6,
+    `Sent ${uploadBytes} of ${jpeg.length} bytes`,
+  );
+  const normalized = await sharp(
+    Buffer.from(await (await fetch(url + asset.url)).arrayBuffer()),
+  ).metadata();
+  assert.deepEqual([normalized.width, normalized.height], [1138, 2560]);
+  await page.getByRole("button", { name: "Select shot 1" }).waitFor();
+  assert.match(await page.getByRole("alert").textContent(), /corrupt\.png/);
+});

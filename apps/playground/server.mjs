@@ -153,7 +153,12 @@ export async function createPlayground({
       url = "/media/" + id;
     await atomicSave(path, data);
     await atomicSave(path + ".json", JSON.stringify({ type }));
-    return { id, url, type };
+    return {
+      id,
+      url,
+      type,
+      ...(type.startsWith("image/") && { thumbnailUrl: url + "?thumbnail=1" }),
+    };
   }
   async function startJob(project, profile) {
     const id = sha(JSON.stringify([RENDER_VERSION, project, profile]));
@@ -297,6 +302,8 @@ export async function createPlayground({
         if (base === "/") return item;
         const result = { ...item };
         if (result.url) result.url = base + result.url.slice(1);
+        if (result.thumbnailUrl)
+          result.thumbnailUrl = base + result.thumbnailUrl.slice(1);
         if (result.poster) result.poster = base + result.poster.slice(1);
         return result;
       }
@@ -430,13 +437,30 @@ export async function createPlayground({
               ),
             );
         }
-        if (area === "media" && isId(key))
-          return await file(
-            req,
-            res,
-            join(assets, key),
-            (await assetMeta(key)).type,
-          );
+        if (area === "media" && isId(key)) {
+          const source = join(assets, key);
+          const { type } = await assetMeta(key);
+          if (
+            url.searchParams.get("thumbnail") === "1" &&
+            type.startsWith("image/")
+          ) {
+            const thumb = source + ".thumb.webp";
+            try {
+              return await file(req, res, thumb, "image/webp");
+            } catch (e) {
+              if (e.code !== "ENOENT") throw e;
+            }
+            await atomicSave(
+              thumb,
+              await sharp(source)
+                .resize(288, 162, { fit: "cover" })
+                .webp({ quality: 77 })
+                .toBuffer(),
+            );
+            return await file(req, res, thumb, "image/webp");
+          }
+          return await file(req, res, source, type);
+        }
         if (area === "renders" && /^[a-f0-9]{64}\.(mp4|jpg)$/.test(key))
           return await file(
             req,

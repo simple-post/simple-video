@@ -355,6 +355,18 @@
   height: 100%;
   object-fit: contain;
 }
+.sv-editor .sv-play-preview {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border-color: var(--_sv-border);
+  background: var(--_sv-panel);
+  color: var(--_sv-text);
+}
 .sv-frame video[aria-hidden="true"] {
   opacity: 0;
   pointer-events: none;
@@ -601,9 +613,15 @@
   color: var(--_sv-danger);
   overflow-wrap: anywhere;
 }
+.sv-mobile-nav,
+.sv-touch-order {
+  display: none;
+}
+
 @container sv-editor (max-width: 760px) {
   .sv-layout {
-    grid-template-columns: 1fr;
+    display: block;
+    padding-top: 0;
   }
   .sv-empty {
     gap: 2rem;
@@ -611,30 +629,152 @@
   .sv-name {
     padding-inline-start: 1rem;
   }
+  .sv-workbench {
+    display: contents;
+  }
+  .sv-preview-region {
+    padding-top: 0.45rem;
+    background: var(--_sv-bg);
+    z-index: 3;
+  }
+  .sv-monitor {
+    height: clamp(185px, 33svh, 340px);
+    padding: 0.4rem;
+  }
+  .sv-monitor:not(:has(.sv-frame)) {
+    height: auto;
+    min-height: clamp(265px, 43svh, 350px);
+  }
+  .sv-preview-head {
+    flex-wrap: nowrap;
+    gap: 0.4rem;
+    margin-bottom: 0.35rem;
+  }
+  .sv-preview-head .sv-section-title,
+  .sv-ratio span {
+    display: none;
+  }
+  .sv-preview-head .sv-tabs {
+    margin-inline-start: auto;
+  }
+  .sv-tabs button {
+    min-width: 44px;
+    padding-inline: 0.5rem;
+  }
+  .sv-mobile-nav {
+    display: flex;
+    gap: 0.25rem;
+    border-bottom: 1px solid var(--_sv-border);
+    margin-bottom: 0.6rem;
+  }
+  .sv-mobile-nav button {
+    flex: 1;
+    gap: 0.3rem;
+    min-width: 0;
+    padding: 0.4rem 0.1rem;
+    border: 0;
+    border-radius: 0;
+    border-bottom: 2px solid transparent;
+    color: var(--_sv-muted);
+    background: transparent;
+    font-size: 0.79rem;
+  }
+  .sv-mobile-nav button[aria-pressed="true"] {
+    border-color: var(--_sv-accent);
+    color: var(--_sv-text);
+  }
+  .sv-layout:not([data-panel="storyboard"]) .sv-storyboard,
+  .sv-layout[data-panel="storyboard"] aside,
+  .sv-layout:not([data-panel="shot"]) .sv-shot-settings,
+  .sv-layout:not([data-panel="audio"]) .sv-audio-settings {
+    display: none;
+  }
+  .sv-touch-order {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+  }
+  .sv-touch-order small {
+    margin-inline-end: auto;
+    color: var(--_sv-muted);
+    font: 0.72rem/1.4 var(--_sv-mono);
+  }
+  .sv-timeline {
+    overscroll-behavior-x: contain;
+  }
+  .sv-timeline button {
+    flex-basis: 84px;
+  }
+  .sv-timeline img {
+    height: 45px;
+  }
+  .sv-status {
+    flex-wrap: wrap;
+    gap: 0.2rem 0.65rem;
+    padding: 0.45rem 0.1rem 0.25rem;
+  }
+  .sv-audio-settings > :first-child {
+    border-top: 0;
+  }
+  .sv-layout aside {
+    padding: 0.6rem 0.75rem;
+  }
+  .sv-editor :is(button, .sv-file, .sv-actions a, select, summary),
+  .sv-inspect :is(input:not([type="file"]), textarea) {
+    min-height: 44px;
+  }
+  .sv-inspect :is(input:not([type="file"]), select, textarea),
+  .sv-ratio select {
+    font-size: 16px;
+  }
+  .sv-inspect summary {
+    align-content: center;
+  }
+}
+@media (min-height: 620px) {
+  @container sv-editor (max-width: 760px) {
+    .sv-layout:not([data-panel="storyboard"]) .sv-preview-region {
+      position: sticky;
+      top: 0;
+    }
+    .sv-layout:has(:is(input:not([type="range"]), textarea):focus)
+      .sv-preview-region {
+      position: static;
+    }
+  }
 }
 @container sv-editor (max-width: 540px) {
   .sv-top {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 0.9rem 0.5rem;
+    grid-template-columns: 30px minmax(0, 1fr) auto;
+    grid-template-rows: auto auto;
+    gap: 0 0.45rem;
+    padding-block: 0.55rem;
   }
-  .sv-actions {
-    justify-content: flex-end;
+  .sv-brand {
+    display: contents;
   }
-  .sv-name {
-    grid-row: 2;
-    grid-column: 1 / -1;
-    border: 0;
-    padding: 0;
+  .sv-mark {
+    width: 27px;
+    height: 27px;
+    border-radius: 7px;
+    grid-column: 1;
+    grid-row: 1 / 3;
+  }
+  .sv-brand-name {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: end;
+    color: var(--_sv-muted);
+    font-size: 0.64rem;
+    letter-spacing: 0.01em;
+  }
+  .sv-mark svg {
+    width: 17px;
+    height: 17px;
   }
   .sv-name label {
     display: none;
-  }
-  .sv-title {
-    font-size: 1.5rem;
-  }
-  .sv-monitor {
-    height: clamp(315px, 47svh, 420px);
   }
   .sv-empty {
     flex-direction: column;
@@ -651,29 +791,62 @@
     width: 105px;
     aspect-ratio: 1.1;
   }
-  .sv-brand {
-    gap: 0.4rem;
-    font-size: 0.84rem;
-  }
-  .sv-mark {
-    width: 27px;
-    height: 27px;
-    border-radius: 7px;
-  }
-  .sv-mark svg {
-    width: 17px;
-    height: 17px;
-  }
   .sv-actions :is(a, button) {
     padding: 0.45rem 0.55rem;
   }
-}
-@container sv-editor (max-width: 365px) {
-  .sv-actions button:first-child {
-    font-size: 0;
-    gap: 0;
+  .sv-name {
+    padding: 0;
+    border: 0;
+    grid-column: 2;
+    grid-row: 2;
+    align-self: start;
   }
-  .sv-top {
-    column-gap: 0.3rem;
+  .sv-title {
+    font-size: 16px;
+  }
+  .sv-actions {
+    grid-column: 3;
+    grid-row: 1 / 3;
+    flex-wrap: nowrap;
+    gap: 0.3rem;
+  }
+  .sv-actions button:first-child {
+    width: 44px;
+    padding: 0;
+  }
+  .sv-actions button:first-child span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .sv-actions:has(a[download]) button.sv-primary {
+    display: none;
+  }
+  .sv-storyboard .sv-viewhead {
+    margin-bottom: 0.35rem;
+  }
+}
+
+@media (pointer: coarse) {
+  .sv-editor :is(button, .sv-file, .sv-actions a, select, summary),
+  .sv-inspect :is(input:not([type="file"]), textarea) {
+    min-height: 44px;
+  }
+  .sv-inspect :is(input:not([type="file"]), select, textarea),
+  .sv-ratio select {
+    font-size: 16px;
+  }
+}
+@media (pointer: coarse) and (max-height: 540px) {
+  @container sv-editor (min-width: 761px) {
+    .sv-monitor {
+      height: clamp(175px, 55svh, 300px);
+    }
+    .sv-monitor:not(:has(.sv-frame)) {
+      height: auto;
+      min-height: 225px;
+    }
   }
 }

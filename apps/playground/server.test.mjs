@@ -78,6 +78,12 @@ test("local browser host imports, deduplicates, renders, serves seekable MP4s an
     })
   ).json();
   assert.ok(asset.url, asset.error);
+  const thumb = await fetch(url + asset.thumbnailUrl);
+  assert.equal(thumb.headers.get("content-type"), "image/webp");
+  const metadata = await sharp(
+    Buffer.from(await thumb.arrayBuffer()),
+  ).metadata();
+  assert.deepEqual([metadata.width, metadata.height], [288, 162]);
   const shot = {
     ...createShot("first", asset.id),
     frames: 15,
@@ -252,5 +258,11 @@ test("a tunnel mounts the editor, assets and API under its exact HTTPS URL", asy
   assert.equal(upload.status, 200);
   const asset = JSON.parse(upload.body);
   assert.equal(asset.url, "/playground/media/" + asset.id);
+  assert.equal(asset.thumbnailUrl, asset.url + "?thumbnail=1");
+  assert.equal((await remote(asset.thumbnailUrl)).status, 403);
+  assert.equal(
+    (await remote(asset.thumbnailUrl, { cookie })).headers["content-type"],
+    "image/webp",
+  );
   assert.equal((await remote(asset.url, { cookie })).status, 200);
 });

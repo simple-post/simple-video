@@ -1,3 +1,4 @@
+import { prepareUpload } from "./photo-upload.js";
 import React, { useState, useMemo, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -24,15 +25,30 @@ function restore(): {
     if (
       saved?.project?.shots.length === 0 ||
       videoProjectSchema.safeParse(saved?.project).success
-    )
+    ) {
+      // Older drafts already have the full-size media URL. The server can make
+      // their thumbnails on demand too.
+      for (const shot of saved.project.shots) {
+        const asset = saved.assets[shot.assetId];
+        if (asset && !asset.thumbnailUrl)
+          asset.thumbnailUrl = asset.url + "?thumbnail=1";
+      }
       return saved;
+    }
   } catch {}
   return { project: empty, assets: {} };
 }
 async function request(path: string, options?: RequestInit) {
   const response = await fetch(path, options);
   const data = await response.json();
-  if (!response.ok) throw Error(data.error ?? "Request failed.");
+  if (!response.ok) {
+    const type = new Headers(options?.headers).get("Content-Type") ?? "";
+    if (response.status === 400 && /^image\/hei[cf]/.test(type))
+      throw Error(
+        "This HEIC photo could not be opened. Choose a JPEG or PNG copy.",
+      );
+    throw Error(data.error ?? "Request failed.");
+  }
   return data;
 }
 const post = (path: string, data: unknown, signal?: AbortSignal) =>
@@ -88,13 +104,14 @@ function Studio() {
     }
     return {
       upload: async (file) => {
+        const body = await prepareUpload(file);
         const a = await request("api/assets", {
           method: "POST",
           headers: {
-            "Content-Type": file.type || "application/octet-stream",
+            "Content-Type": body.type,
             "X-Simple-Video": "1",
           },
-          body: file,
+          body,
         });
         return remember({ ...a, name: file.name });
       },

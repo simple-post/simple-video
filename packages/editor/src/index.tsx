@@ -30,7 +30,12 @@ import {
 
 import { EditorPreview } from "./EditorPreview.js";
 import { ShotInspector } from "./ShotInspector.js";
-export type EditorAsset = { id: string; name: string; url: string };
+export type EditorAsset = {
+  id: string;
+  name: string;
+  url: string;
+  thumbnailUrl?: string;
+};
 export type VideoResult = { url: string; poster?: string; credits?: string[] };
 export interface VideoHost {
   render(
@@ -88,6 +93,13 @@ export function VideoEditor({
   theme = "simple-post",
 }: VideoEditorProps) {
   const nameId = useId();
+  const panelId = useId();
+  const [mobilePanel, setMobilePanel] = useState<
+    "storyboard" | "shot" | "audio"
+  >("storyboard");
+  const layout = useRef<HTMLElement>(null);
+  const timeline = useRef<HTMLDivElement>(null);
+  const [importStatus, setImportStatus] = useState("");
   const [selected, select] = useState<string>();
   const [mode, setMode] = useState<"photo" | "cut" | "crop">("photo");
   const [finished, setFinished] = useState<{
@@ -108,6 +120,18 @@ export function VideoEditor({
   const drag = useRef<string | null>(null);
   const shot = value.shots.find((s) => s.id === selected) ?? value.shots[0];
   const index = value.shots.findIndex((s) => s.id === shot?.id);
+  const panel = mobilePanel === "shot" && !shot ? "storyboard" : mobilePanel;
+  useEffect(() => {
+    const strip = timeline.current;
+    const selectedButton = strip?.children[index];
+    if (!strip?.clientWidth || !selectedButton) return;
+    const viewport = strip.getBoundingClientRect();
+    const item = selectedButton.getBoundingClientRect();
+    if (item.left < viewport.left)
+      strip.scrollLeft += item.left - viewport.left - 3;
+    else if (item.right > viewport.right)
+      strip.scrollLeft += item.right - viewport.right + 3;
+  }, [shot?.id, index, panel]);
   const key = JSON.stringify(value);
   const ratio = value.aspectRatio ?? defaultAspectRatio;
   const canCrop = shot?.fit === "cover" && !!assets[shot.assetId]?.url;
@@ -171,24 +195,34 @@ export function VideoEditor({
     setError("");
     try {
       const added: Shot[] = [];
-      for (const file of Array.from(files)) {
-        const a = await host.upload(file);
-        // getRandomValues is also available on local-network HTTP origins.
-        const id = Array.from(
-          crypto.getRandomValues(new Uint8Array(16)),
-          (byte) => byte.toString(16).padStart(2, "0"),
-        ).join("");
-        added.push(createShot(id, a.id));
+      const failed: string[] = [];
+      for (const [index, file] of Array.from(files).entries()) {
+        setImportStatus(`Importing photo ${index + 1} of ${files.length}`);
+        try {
+          const a = await host.upload(file);
+          // getRandomValues is also available on local-network HTTP origins.
+          const id = Array.from(
+            crypto.getRandomValues(new Uint8Array(16)),
+            (byte) => byte.toString(16).padStart(2, "0"),
+          ).join("");
+          added.push(createShot(id, a.id));
+        } catch (e) {
+          failed.push(`${file.name} — ${(e as Error).message}`);
+        }
       }
+      if (!added.length) throw Error(failed.join(" · "));
       const p = latest.current;
       if (p.shots.length + added.length > MAX_SHOTS)
         throw Error("A cut can contain up to 12 photos.");
       change({ ...p, shots: [...p.shots, ...added] });
       select(added[0]!.id);
       setMode("photo");
+      setMobilePanel("storyboard");
+      if (failed.length) setError(failed.join(" · "));
     } catch (e) {
       setError((e as Error).message);
     } finally {
+      setImportStatus("");
       setUploading(false);
     }
   }
@@ -388,7 +422,7 @@ export function VideoEditor({
           <span className="sv-mark">
             <Clapperboard aria-hidden="true" />
           </span>
-          Simple Video
+          <span className="sv-brand-name">Simple Video</span>
         </div>
         <div className="sv-name">
           <label htmlFor={nameId}>Project</label>
@@ -418,7 +452,7 @@ export function VideoEditor({
             }}
           >
             <Undo2 aria-hidden="true" />
-            Undo
+            <span>Undo</span>
           </button>
           <button
             className="sv-primary"
@@ -446,245 +480,327 @@ export function VideoEditor({
           {error}
         </p>
       )}
-      <main className="sv-layout">
+      <main ref={layout} className="sv-layout" data-panel={panel}>
         <section className="sv-workbench">
-          <div className="sv-viewhead sv-preview-head">
-            <h2 className="sv-section-title">Preview</h2>
-            <label className="sv-ratio">
-              Aspect ratio
-              <select
-                value={ratio}
-                onChange={(e) =>
-                  change({
-                    ...value,
-                    aspectRatio: e.target.value as AspectRatio,
-                  })
-                }
-              >
-                {aspectRatios.map((ratio) => (
-                  <option key={ratio} value={ratio}>
-                    {ratio}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {shot && (
-              <div className="sv-tabs">
-                <button
-                  aria-pressed={mode !== "cut" && !editingCrop}
-                  onClick={() => setMode("photo")}
-                >
-                  Shot
-                </button>
-                {canCrop && (
-                  <button
-                    aria-pressed={editingCrop}
-                    onClick={() => setMode("crop")}
-                  >
-                    Adjust crop
-                  </button>
-                )}
-                <button
-                  aria-pressed={mode === "cut"}
-                  onClick={() => setMode("cut")}
-                >
-                  Full cut
-                </button>
-              </div>
-            )}
-          </div>
-          <EditorPreview
-            key={previewSubject}
-            project={previewProject}
-            ratio={ratio}
-            cropTool={
-              editingCrop
-                ? {
-                    change: (cropPosition) => patch({ cropPosition }),
-                    done: () => setMode("photo"),
-                  }
-                : undefined
-            }
-            host={host}
-            photo={firstPreviewShot && assets[firstPreviewShot.assetId]?.url}
-            onDropPhotos={(files) => {
-              if (!uploading) void addPhotos(files);
-            }}
-          >
-            <div className="sv-empty">
-              <div className="sv-prints" aria-hidden="true">
-                <i />
-                <i />
-                <i />
-              </div>
-              <div className="sv-invitation">
-                <h2>Start with your photos</h2>
-                <p>
-                  {host.upload
-                    ? "Drop up to 12 photos here in playback order."
-                    : "Select photos in your library to start a cut."}
-                </p>
-                {host.upload && (
-                  <button
-                    className="sv-primary"
-                    onClick={() => photoInput.current?.click()}
-                    disabled={uploading}
-                  >
-                    <ImagePlus aria-hidden="true" />
-                    {uploading ? "Importing…" : "Choose photos"}
-                  </button>
-                )}
-              </div>
-            </div>
-          </EditorPreview>
-          <div className="sv-viewhead">
-            <h2 className="sv-section-title">
-              Storyboard{" "}
-              <small>
-                {value.shots.length} / {MAX_SHOTS}
-              </small>
-            </h2>
-            {host.upload && value.shots.length > 0 && (
-              <button
-                disabled={uploading || value.shots.length >= MAX_SHOTS}
-                onClick={() => photoInput.current?.click()}
-              >
-                <Plus aria-hidden="true" />
-                Add photos
-              </button>
-            )}
-          </div>
-          <input
-            hidden
-            ref={photoInput}
-            aria-label="Upload photos"
-            type="file"
-            multiple
-            accept="image/*"
-            onChange={(e) => {
-              const files = Array.from(e.target.files ?? []);
-              e.target.value = "";
-              void addPhotos(files);
-            }}
-          />
-          <div className="sv-timeline">
-            {!value.shots.length &&
-              (host.upload ? (
-                <button
-                  className="sv-timeline-add"
-                  disabled={uploading}
-                  onClick={() => photoInput.current?.click()}
-                >
-                  <Plus aria-hidden="true" /> Add photos
-                </button>
-              ) : (
-                <span className="sv-timeline-empty">No shots yet</span>
-              ))}
-            {value.shots.map((s, i) => (
-              <button
-                key={s.id}
-                aria-label={"Select shot " + (i + 1)}
-                aria-pressed={s.id === shot?.id}
-                draggable
-                onDragStart={() => {
-                  drag.current = s.id;
-                }}
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  if (drag.current) move(drag.current, i);
-                  drag.current = null;
-                }}
-                onClick={() => {
-                  select(s.id);
-                  setMode("photo");
-                }}
-              >
-                <img src={assets[s.assetId]?.url} alt="" />
-                <span>
-                  {String(i + 1).padStart(2, "0")}{" "}
-                  <b>{Number((s.frames / FPS).toFixed(2))}s</b>
-                </span>
-              </button>
-            ))}
-          </div>
-        </section>
-        <aside>
-          <div className="sv-viewhead">
-            <h2 className="sv-section-title">Shot settings</h2>
-            {shot && (
-              <small>
-                {index + 1} of {value.shots.length}
-              </small>
-            )}
-          </div>
-          {shot ? (
-            <ShotInspector
-              shot={shot}
-              index={index}
-              count={value.shots.length}
-              move={(to) => move(shot.id, to)}
-              patch={patch}
-              remove={() =>
-                change({
-                  ...value,
-                  shots: value.shots.filter((s) => s.id !== shot.id),
-                })
-              }
-              applyToAll={() =>
-                change({
-                  ...value,
-                  shots: value.shots.map((s) => ({
-                    ...s,
-                    frames: shot.frames,
-                    direction: shot.direction,
-                    intensity: shot.intensity,
-                    zoom: shot.zoom,
-                    pan: shot.pan,
-                    fit: shot.fit,
-                  })),
-                })
-              }
-            />
-          ) : (
-            <p className="sv-hint">
-              <SlidersHorizontal aria-hidden="true" />
-              Add a photo to edit its timing and motion.
-            </p>
-          )}
-          {trackControls("music", "Music")}
-          {trackControls("voiceover", "Voiceover")}
-          {host.narrate && (
-            <details className="sv-inspect">
-              <summary>Generate AI voiceover</summary>
-              <label>
-                Script
-                <textarea
-                  value={script}
-                  maxLength={2000}
-                  onChange={(e) => setScript(e.target.value)}
-                />
-              </label>
-              <label>
-                Voice
+          <div className="sv-preview-region">
+            <div className="sv-viewhead sv-preview-head">
+              <h2 className="sv-section-title">Preview</h2>
+              <label className="sv-ratio">
+                <span>Aspect ratio</span>
                 <select
-                  value={voice}
-                  onChange={(e) => setVoice(e.target.value as Speech["voice"])}
+                  aria-label="Aspect ratio"
+                  value={ratio}
+                  onChange={(e) =>
+                    change({
+                      ...value,
+                      aspectRatio: e.target.value as AspectRatio,
+                    })
+                  }
                 >
-                  {voices.map((v) => (
-                    <option key={v}>{v}</option>
+                  {aspectRatios.map((ratio) => (
+                    <option key={ratio} value={ratio}>
+                      {ratio}
+                    </option>
                   ))}
                 </select>
               </label>
-              <p>Uses your OpenAI API key. The voice is AI-generated.</p>
-              <button
-                disabled={uploading || !script.trim()}
-                onClick={() => void speak()}
-              >
-                {uploading ? "Working…" : "Generate voiceover"}
-              </button>
-            </details>
-          )}
+              {shot && (
+                <div className="sv-tabs">
+                  <button
+                    aria-pressed={mode !== "cut" && !editingCrop}
+                    onClick={() => setMode("photo")}
+                  >
+                    Shot
+                  </button>
+                  {canCrop && (
+                    <button
+                      aria-pressed={editingCrop}
+                      onClick={() => setMode("crop")}
+                    >
+                      Adjust crop
+                    </button>
+                  )}
+                  <button
+                    aria-pressed={mode === "cut"}
+                    onClick={() => setMode("cut")}
+                  >
+                    Full cut
+                  </button>
+                </div>
+              )}
+            </div>
+            <EditorPreview
+              key={previewSubject}
+              project={previewProject}
+              ratio={ratio}
+              cropTool={
+                editingCrop
+                  ? {
+                      change: (cropPosition) => patch({ cropPosition }),
+                      done: () => setMode("photo"),
+                    }
+                  : undefined
+              }
+              host={host}
+              photo={firstPreviewShot && assets[firstPreviewShot.assetId]?.url}
+              onDropPhotos={(files) => {
+                if (!uploading) void addPhotos(files);
+              }}
+            >
+              <div className="sv-empty">
+                <div className="sv-prints" aria-hidden="true">
+                  <i />
+                  <i />
+                  <i />
+                </div>
+                <div className="sv-invitation">
+                  <h2>Start with your photos</h2>
+                  <p>
+                    {host.upload
+                      ? "Add up to 12 photos in playback order."
+                      : "Select photos in your library to start a cut."}
+                  </p>
+                  {host.upload && (
+                    <button
+                      className="sv-primary"
+                      onClick={() => photoInput.current?.click()}
+                      disabled={uploading}
+                    >
+                      <ImagePlus aria-hidden="true" />
+                      {importStatus || "Choose photos"}
+                    </button>
+                  )}
+                </div>
+              </div>
+            </EditorPreview>
+            <div
+              className="sv-mobile-nav"
+              role="group"
+              aria-label="Editing panels"
+            >
+              {(
+                [
+                  ["storyboard", "Storyboard", Clapperboard],
+                  ["shot", "Shot settings", SlidersHorizontal],
+                  ["audio", "Audio", Music2],
+                ] as const
+              ).map(([key, label, Icon]) => (
+                <button
+                  key={key}
+                  type="button"
+                  disabled={key === "shot" && !shot}
+                  aria-pressed={panel === key}
+                  aria-controls={panelId + key}
+                  onClick={() => {
+                    if (
+                      layout.current &&
+                      layout.current.getBoundingClientRect().top < 0
+                    )
+                      layout.current.scrollIntoView({ block: "start" });
+                    setMobilePanel(key);
+                  }}
+                >
+                  <Icon aria-hidden="true" />
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <section
+            className="sv-storyboard"
+            id={panelId + "storyboard"}
+            aria-label="Storyboard"
+          >
+            <div className="sv-viewhead">
+              <h2 className="sv-section-title">
+                Storyboard{" "}
+                <small>
+                  {value.shots.length} / {MAX_SHOTS}
+                </small>
+              </h2>
+              {host.upload && value.shots.length > 0 && (
+                <button
+                  disabled={uploading || value.shots.length >= MAX_SHOTS}
+                  onClick={() => photoInput.current?.click()}
+                >
+                  <Plus aria-hidden="true" />
+                  {importStatus || "Add photos"}
+                </button>
+              )}
+            </div>
+            <input
+              hidden
+              ref={photoInput}
+              aria-label="Upload photos"
+              type="file"
+              multiple
+              accept="image/*"
+              onChange={(e) => {
+                const files = Array.from(e.target.files ?? []);
+                e.target.value = "";
+                void addPhotos(files);
+              }}
+            />
+            <div className="sv-timeline" ref={timeline}>
+              {!value.shots.length &&
+                (host.upload ? (
+                  <button
+                    className="sv-timeline-add"
+                    disabled={uploading}
+                    onClick={() => photoInput.current?.click()}
+                  >
+                    <Plus aria-hidden="true" /> Add photos
+                  </button>
+                ) : (
+                  <span className="sv-timeline-empty">No shots yet</span>
+                ))}
+              {value.shots.map((s, i) => (
+                <button
+                  key={s.id}
+                  aria-label={"Select shot " + (i + 1)}
+                  aria-pressed={s.id === shot?.id}
+                  draggable
+                  onDragStart={() => {
+                    drag.current = s.id;
+                  }}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    if (drag.current) move(drag.current, i);
+                    drag.current = null;
+                  }}
+                  onClick={() => {
+                    select(s.id);
+                    setMode("photo");
+                  }}
+                >
+                  <img
+                    src={
+                      assets[s.assetId]?.thumbnailUrl ?? assets[s.assetId]?.url
+                    }
+                    alt=""
+                    draggable={false}
+                    loading="lazy"
+                    decoding="async"
+                  />
+                  <span>
+                    {String(i + 1).padStart(2, "0")}{" "}
+                    <b>{Number((s.frames / FPS).toFixed(2))}s</b>
+                  </span>
+                </button>
+              ))}
+            </div>
+            {shot && value.shots.length > 1 && (
+              <div className="sv-touch-order">
+                <small>
+                  Shot {index + 1} of {value.shots.length}
+                </small>
+                <button
+                  disabled={index === 0}
+                  onClick={() => move(shot.id, index - 1)}
+                >
+                  Move earlier
+                </button>
+                <button
+                  disabled={index === value.shots.length - 1}
+                  onClick={() => move(shot.id, index + 1)}
+                >
+                  Move later
+                </button>
+              </div>
+            )}
+          </section>
+        </section>
+        <aside>
+          <section
+            className="sv-shot-settings"
+            id={panelId + "shot"}
+            aria-label="Shot settings"
+          >
+            <div className="sv-viewhead">
+              <h2 className="sv-section-title">Shot settings</h2>
+              {shot && (
+                <small>
+                  {index + 1} of {value.shots.length}
+                </small>
+              )}
+            </div>
+            {shot ? (
+              <ShotInspector
+                shot={shot}
+                index={index}
+                count={value.shots.length}
+                move={(to) => move(shot.id, to)}
+                patch={patch}
+                remove={() =>
+                  change({
+                    ...value,
+                    shots: value.shots.filter((s) => s.id !== shot.id),
+                  })
+                }
+                applyToAll={() =>
+                  change({
+                    ...value,
+                    shots: value.shots.map((s) => ({
+                      ...s,
+                      frames: shot.frames,
+                      direction: shot.direction,
+                      intensity: shot.intensity,
+                      zoom: shot.zoom,
+                      pan: shot.pan,
+                      fit: shot.fit,
+                    })),
+                  })
+                }
+              />
+            ) : (
+              <p className="sv-hint">
+                <SlidersHorizontal aria-hidden="true" />
+                Add a photo to edit its timing and motion.
+              </p>
+            )}
+          </section>
+          <section
+            className="sv-audio-settings"
+            id={panelId + "audio"}
+            aria-label="Audio"
+          >
+            {trackControls("music", "Music")}
+            {trackControls("voiceover", "Voiceover")}
+            {host.narrate && (
+              <details className="sv-inspect">
+                <summary>Generate AI voiceover</summary>
+                <label>
+                  Script
+                  <textarea
+                    value={script}
+                    maxLength={2000}
+                    onChange={(e) => setScript(e.target.value)}
+                  />
+                </label>
+                <label>
+                  Voice
+                  <select
+                    value={voice}
+                    onChange={(e) =>
+                      setVoice(e.target.value as Speech["voice"])
+                    }
+                  >
+                    {voices.map((v) => (
+                      <option key={v}>{v}</option>
+                    ))}
+                  </select>
+                </label>
+                <p>Uses your OpenAI API key. The voice is AI-generated.</p>
+                <button
+                  disabled={uploading || !script.trim()}
+                  onClick={() => void speak()}
+                >
+                  {uploading ? "Working…" : "Generate voiceover"}
+                </button>
+              </details>
+            )}
+          </section>
         </aside>
       </main>
     </div>

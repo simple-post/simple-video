@@ -1,3 +1,4 @@
+import { Play } from "lucide-react";
 import {
   useEffect,
   useRef,
@@ -48,6 +49,9 @@ export function EditorPreview({
   }>();
   const [attempt, retry] = useState(0);
   const player = useRef<HTMLVideoElement>(null);
+  const pendingPlayer = useRef<HTMLVideoElement>(null);
+  const [waitingForPlay, setWaitingForPlay] = useState<string>();
+  const [tapToStart, setTapToStart] = useState<string>();
   const first = project?.shots[0];
   const size = videoDimensions(ratio, "preview");
   const framing = JSON.stringify([ratio, first?.cropPosition ?? centerCrop]);
@@ -104,6 +108,8 @@ export function EditorPreview({
   // Keep the outgoing element on screen until the replacement has decoded
   // a frame at the current playhead. Reuse the preloaded element on promotion.
   function reveal(take: Take, next: HTMLVideoElement) {
+    if (next.readyState < HTMLMediaElement.HAVE_CURRENT_DATA)
+      setTapToStart(take.revision);
     const previous = player.current;
     if (previous) {
       next.muted = previous.muted;
@@ -159,29 +165,79 @@ export function EditorPreview({
             )}
             {[shown, incoming].map((take) => {
               if (!take) return null;
-              const visible = take === shown && !editing && !holdPhoto;
+              // Mobile browsers can defer decoding until the user presses Play.
+              // Expose the first playable result as soon as its URL is available.
+              const firstTake = !shown && take === incoming;
+              const visible =
+                firstTake || (take === shown && !editing && !holdPhoto);
               return (
                 <video
                   key={take.revision}
-                  ref={take === shown ? player : undefined}
+                  ref={take === shown ? player : pendingPlayer}
                   playsInline
                   preload="auto"
-                  controls={visible}
+                  controls={visible && tapToStart !== take.revision}
                   aria-hidden={!visible}
                   aria-label={visible ? "Video preview" : undefined}
+                  poster={take.video.poster ?? photo}
                   src={take.video.url}
+                  onPlay={() => setTapToStart(undefined)}
+                  onLoadedMetadata={(e) => {
+                    if (take === shown) return;
+                    const next = e.currentTarget;
+                    const previous = player.current;
+                    if (!previous) {
+                      // iOS can stop at metadata until a tap. The native player
+                      // can already show the rendered poster and accept Play.
+                      reveal(take, next);
+                      return;
+                    }
+                    if (next.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA)
+                      return;
+                    setWaitingForPlay(take.revision);
+                    const time = Math.min(
+                      previous.currentTime,
+                      next.duration - 1 / FPS,
+                    );
+                    if (time > 0) next.currentTime = time;
+                    else if (previous.paused && take.video.poster) {
+                      const poster = new Image();
+                      poster.src = take.video.poster;
+                      void poster
+                        .decode()
+                        .then(() => {
+                          if (
+                            pendingPlayer.current === next &&
+                            previous.paused &&
+                            previous.currentTime === 0
+                          )
+                            reveal(take, next);
+                        })
+                        .catch(() => {});
+                    }
+                  }}
                   onLoadedData={(e) => {
+                    setTapToStart((current) =>
+                      current === take.revision ? undefined : current,
+                    );
                     if (take === shown) return;
                     const next = e.currentTarget;
                     const time = Math.min(
                       player.current?.currentTime ?? 0,
                       next.duration - 1 / FPS,
                     );
-                    if (time > 0) next.currentTime = time;
+                    if (next.seeking) return;
+                    if (time > 0 && Math.abs(next.currentTime - time) > 1 / FPS)
+                      next.currentTime = time;
                     else reveal(take, next);
                   }}
                   onSeeked={(e) => {
-                    if (take !== shown) reveal(take, e.currentTarget);
+                    if (
+                      take !== shown &&
+                      e.currentTarget.readyState >=
+                        HTMLMediaElement.HAVE_CURRENT_DATA
+                    )
+                      reveal(take, e.currentTarget);
                   }}
                   onError={() =>
                     setFailure({
@@ -192,6 +248,23 @@ export function EditorPreview({
                 />
               );
             })}
+            {!editing &&
+              !holdPhoto &&
+              shown &&
+              tapToStart === shown.revision && (
+                <button
+                  type="button"
+                  className="sv-play-preview"
+                  aria-label="Play preview"
+                  onClick={() => {
+                    const video = player.current;
+                    if (video)
+                      void video.play().catch(() => setTapToStart(undefined));
+                  }}
+                >
+                  <Play aria-hidden="true" fill="currentColor" />
+                </button>
+              )}
           </div>
         ) : (
           children
@@ -237,6 +310,24 @@ export function EditorPreview({
           fps
         </span>
       </div>
+      {incoming && waitingForPlay === incoming.revision && !error && (
+        <button
+          type="button"
+          onClick={() => {
+            const next = pendingPlayer.current;
+            if (!next) return;
+            player.current?.pause();
+            void next
+              .play()
+              .then(() => {
+                if (pendingPlayer.current === next) reveal(incoming, next);
+              })
+              .catch(() => {});
+          }}
+        >
+          Play updated preview
+        </button>
+      )}
       {error && (
         <p className="sv-error" role="alert">
           {error}{" "}
