@@ -9,3 +9,5 @@ Prefer small reproducible recipe examples. Add meaningful tests for request retr
 `skills/simple-video` is the source for both the skills.sh install and the skill bundled on npm. Keep those instructions compatible with the current public npm release. If a new instruction requires a feature that has yet to ship, document the minimum CLI version when that feature is released.
 
 `npm run check:package` validates the built artifact. Maintainers publish npm packages from matching release tags using [trusted publishing](docs/releases.md).
+
+After building the playground, run `npm run test:preview` with Google Chrome installed to exercise preview updates in a real browser.

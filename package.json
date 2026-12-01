@@ -25,6 +25,7 @@
     "format:check": "prettier --check .",
     "check:package": "node scripts/check-package.mjs",
     "release:check": "npm run check && npm run format:check && npm test && npm run check:package",
-    "smoke:package": "node scripts/smoke-package.mjs"
+    "smoke:package": "node scripts/smoke-package.mjs",
+    "test:preview": "node --test apps/playground/preview.test.mjs"
   }
 }

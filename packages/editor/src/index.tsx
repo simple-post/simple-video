@@ -17,7 +17,6 @@ import {
   createShot,
   FPS,
   MAX_SHOTS,
-  totalFrames,
   voices,
   type VideoProject,
   type Shot,
@@ -26,6 +25,7 @@ import {
   type Speech,
 } from "@simple-post/video-core";
 
+import { EditorPreview } from "./EditorPreview.js";
 import { ShotInspector } from "./ShotInspector.js";
 export type EditorAsset = { id: string; name: string; url: string };
 export type VideoResult = { url: string; poster?: string; credits?: string[] };
@@ -49,8 +49,6 @@ export interface VideoEditorProps {
   host: VideoHost;
   onExport?: (video: VideoResult, project: VideoProject) => void;
 }
-const clock = (seconds: number) =>
-  new Date(Math.max(0, seconds) * 1000).toISOString().slice(14, 19);
 export function VideoPlayer({
   video,
   poster,
@@ -89,7 +87,6 @@ export function VideoEditor({
   const nameId = useId();
   const [selected, select] = useState<string>();
   const [mode, setMode] = useState<"photo" | "cut">("photo");
-  const [take, setTake] = useState<{ key: string; video: VideoResult }>();
   const [finished, setFinished] = useState<{
     key: string;
     video: VideoResult;
@@ -98,8 +95,6 @@ export function VideoEditor({
   const [uploading, setUploading] = useState(false);
   const [rendering, setRendering] = useState(false);
   const [error, setError] = useState("");
-  const [previewError, setPreviewError] = useState("");
-  const [previewAttempt, retryPreview] = useState(0);
   const [script, setScript] = useState("");
   const [voice, setVoice] = useState<Speech["voice"]>("marin");
   const [history, setHistory] = useState<VideoProject[]>([]);
@@ -110,36 +105,20 @@ export function VideoEditor({
   const drag = useRef<string | null>(null);
   const shot = value.shots.find((s) => s.id === selected) ?? value.shots[0];
   const index = value.shots.findIndex((s) => s.id === shot?.id);
-  const length = totalFrames(value) / FPS;
   const key = JSON.stringify(value);
-  const previewProject: VideoProject | undefined =
-    mode === "cut"
+  const previewProject: VideoProject | undefined = !shot
+    ? undefined
+    : mode === "cut"
       ? value
-      : shot
-        ? { schemaVersion: 1, name: "Shot preview", shots: [shot] }
-        : undefined;
-  const previewKey = JSON.stringify(previewProject);
-  const currentTake = take?.key === previewKey ? take?.video : undefined;
+      : { schemaVersion: 1, name: "Shot preview", shots: [shot] };
+  // Starting another shot or cut gets its own media and playhead. Edits to
+  // the current shots keep the preview mounted while their replacement loads.
+  const previewSubject = JSON.stringify([
+    mode,
+    previewProject?.shots.map((s) => [s.id, s.assetId]),
+  ]);
+  const firstPreviewShot = previewProject?.shots[0];
   const exported = finished?.key === key ? finished.video : undefined;
-  useEffect(() => {
-    if (!previewKey || !shot) return;
-    const controller = new AbortController();
-    setPreviewError("");
-    const timeout = setTimeout(() => {
-      host
-        .render(JSON.parse(previewKey), "preview", controller.signal, () => {})
-        .then((video) => {
-          if (!controller.signal.aborted) setTake({ key: previewKey, video });
-        })
-        .catch((e) => {
-          if (!controller.signal.aborted) setPreviewError(e.message);
-        });
-    }, 400);
-    return () => {
-      clearTimeout(timeout);
-      controller.abort();
-    };
-  }, [host, previewKey, previewAttempt, Boolean(shot)]);
   useEffect(
     () => () => {
       job.current?.abort();
@@ -152,7 +131,6 @@ export function VideoEditor({
     latest.current = next;
     onChange(next);
     setError("");
-    setMode("photo");
   };
   function patch(changes: Partial<Shot>) {
     change({
@@ -190,6 +168,7 @@ export function VideoEditor({
         throw Error("A cut can contain up to 12 photos.");
       change({ ...p, shots: [...p.shots, ...added] });
       select(added[0]!.id);
+      setMode("photo");
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -466,72 +445,41 @@ export function VideoEditor({
               </div>
             )}
           </div>
-          <div
-            className="sv-monitor"
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => {
-              e.preventDefault();
-              if (!uploading) void addPhotos(e.dataTransfer.files);
+          <EditorPreview
+            key={previewSubject}
+            project={previewProject}
+            host={host}
+            photo={firstPreviewShot && assets[firstPreviewShot.assetId]?.url}
+            onDropPhotos={(files) => {
+              if (!uploading) void addPhotos(files);
             }}
           >
-            {shot ? (
-              <div className="sv-frame">
-                <VideoPlayer
-                  video={currentTake}
-                  poster={assets[shot.assetId]?.url}
-                />
+            <div className="sv-empty">
+              <div className="sv-prints" aria-hidden="true">
+                <i />
+                <i />
+                <i />
               </div>
-            ) : (
-              <div className="sv-empty">
-                <div className="sv-prints" aria-hidden="true">
-                  <i />
-                  <i />
-                  <i />
-                </div>
-                <div className="sv-invitation">
-                  <h2>Start with your photos</h2>
-                  <p>
-                    {host.upload
-                      ? "Drop up to 12 photos here in playback order."
-                      : "Select photos in your library to start a cut."}
-                  </p>
-                  {host.upload && (
-                    <button
-                      className="sv-primary"
-                      onClick={() => photoInput.current?.click()}
-                      disabled={uploading}
-                    >
-                      <ImagePlus aria-hidden="true" />
-                      {uploading ? "Importing…" : "Choose photos"}
-                    </button>
-                  )}
-                </div>
+              <div className="sv-invitation">
+                <h2>Start with your photos</h2>
+                <p>
+                  {host.upload
+                    ? "Drop up to 12 photos here in playback order."
+                    : "Select photos in your library to start a cut."}
+                </p>
+                {host.upload && (
+                  <button
+                    className="sv-primary"
+                    onClick={() => photoInput.current?.click()}
+                    disabled={uploading}
+                  >
+                    <ImagePlus aria-hidden="true" />
+                    {uploading ? "Importing…" : "Choose photos"}
+                  </button>
+                )}
               </div>
-            )}
-          </div>
-          <div className="sv-status" aria-live="polite">
-            <span>
-              {shot
-                ? currentTake
-                  ? "Ready to play"
-                  : previewError
-                    ? "Preview unavailable"
-                    : "Rendering preview…"
-                : "No shots yet"}
-            </span>
-            <span>
-              {clock(mode === "cut" ? length : (shot?.frames ?? 0) / FPS)} ·
-              9∶16 · 30 fps
-            </span>
-          </div>
-          {previewError && (
-            <p className="sv-error" role="alert">
-              {previewError}{" "}
-              <button onClick={() => retryPreview((n) => n + 1)}>
-                Retry preview
-              </button>
-            </p>
-          )}
+            </div>
+          </EditorPreview>
           <div className="sv-viewhead">
             <h2 className="sv-section-title">
               Storyboard{" "}

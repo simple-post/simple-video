@@ -5,7 +5,7 @@
 From a checkout, run `npm ci` and `npm run dev` with Node.js 24+, FFmpeg and ffprobe on PATH. Open the printed address, normally `http://127.0.0.1:4173`. On later runs `npm run playground` starts the built app. For real depth parallax, use the same [renderer setup](setup.md) as the CLI. You can try **Still** before installing DepthFlow. The server never substitutes another motion engine.
 
 1. Choose photos or drop them onto the preview. The initial duration is two seconds per shot. Drag storyboard thumbnails or use **Move earlier** and **Move later**. Repeating an image creates an independent shot.
-2. Scrub or play the selected shot, change its text, framing, duration and camera motion, or apply timing and motion to all shots. Shot previews omit the soundtrack. **Full cut** renders the entire timeline with music and voiceover. Changed settings are debounced and stale previews are discarded.
+2. Scrub or play the selected shot, change its text, framing, duration and camera motion, or apply timing and motion to all shots. Shot previews omit the soundtrack. **Full cut** renders the entire timeline with music and voiceover. While an edit renders, the previous preview stays visible. The updated video takes over at the current playhead once its frame is ready.
 3. Select one of the two original 30-second instrumental scores, or upload a soundtrack you have permission to use. Adjust its excerpt start, volume and credit. Short music ends naturally. A voiceover starts with the video and must fit the cut. For a longer take, extend the shots or shorten the script.
 4. Select **Export MP4**, then **Download MP4**. Export uses 1080 × 1920 at 30 fps. A preview uses 360 × 640. Each uses the native camera, captions and FFmpeg composition.
 

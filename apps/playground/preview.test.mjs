@@ -1,0 +1,180 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { chromium } from "playwright-core";
+import sharp from "sharp";
+import { createShot } from "@simple-post/video-core";
+import { createPlayground } from "./server.mjs";
+
+test(
+  "settings keep the displayed preview until the replacement frame is ready",
+  { timeout: 60000 },
+  async (t) => {
+    const root = await mkdtemp(join(tmpdir(), "video-preview-"));
+    const server = await createPlayground({ root });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    t.after(async () => {
+      await new Promise((resolve) => server.close(resolve));
+      await rm(root, { force: true, recursive: true });
+    });
+    const url = "http://127.0.0.1:" + server.address().port;
+    const browser = await chromium.launch({ channel: "chrome" });
+    t.after(() => browser.close());
+    const page = await browser.newPage();
+    const shots = [],
+      assets = {};
+    for (const [index, background] of ["#245575", "#975131"].entries()) {
+      const body = await sharp({
+        create: { width: 400, height: 160, channels: 3, background },
+      })
+        .png()
+        .toBuffer();
+      const response = await fetch(url + "/api/assets", {
+        method: "POST",
+        headers: { "content-type": "image/png", "X-Simple-Video": "1" },
+        body,
+      });
+      assert.ok(response.ok);
+      const asset = await response.json();
+      assets[asset.id] = asset;
+      shots.push({
+        ...createShot("shot" + index, asset.id),
+        direction: "still",
+        frames: 120,
+      });
+    }
+    await page.addInitScript(
+      (draft) =>
+        localStorage.setItem("simple-video.studio.v1", JSON.stringify(draft)),
+      { project: { schemaVersion: 1, name: "Wide photos", shots }, assets },
+    );
+
+    await page.goto(url);
+    const player = page.locator(".sv-frame video[controls]");
+    const photo = page.locator(".sv-frame img");
+    const ready = page.getByText("Ready to play", { exact: true });
+    await ready.waitFor();
+    await player.evaluate(async (video) => {
+      const seeked = new Promise((resolve) =>
+        video.addEventListener("seeked", resolve, { once: true }),
+      );
+      video.currentTime = 1.5;
+      await seeked;
+    });
+    const original = await player.elementHandle();
+    const originalFrame = await player.boundingBox();
+    assert.ok(
+      originalFrame &&
+        originalFrame.height > 100 &&
+        Math.abs(originalFrame.width / originalFrame.height - 9 / 16) < 0.01,
+    );
+    const originalSrc = await player.getAttribute("src");
+    const render = Promise.withResolvers(),
+      media = Promise.withResolvers(),
+      mediaRequested = Promise.withResolvers();
+    await page.route("**/api/renders", async (route) => {
+      await render.promise;
+      await route.continue();
+    });
+    await page.route("**/renders/*.mp4", async (route) => {
+      if (new URL(route.request().url()).pathname !== originalSrc) {
+        mediaRequested.resolve();
+        await media.promise;
+      }
+      await route.continue();
+    });
+    // Release pending routes even if an assertion fails.
+    t.after(() => {
+      render.resolve();
+      media.resolve();
+    });
+
+    await page.getByLabel("Framing").selectOption("contain");
+    await page.getByText("Updating preview…").waitFor();
+    async function assertOriginalFrame() {
+      assert.equal(await photo.count(), 0);
+      assert.ok(await player.evaluate((el, old) => el === old, original));
+      assert.deepEqual(await player.boundingBox(), originalFrame);
+      assert.equal(await player.evaluate((el) => el.currentTime), 1.5);
+    }
+    await assertOriginalFrame();
+    render.resolve();
+    await mediaRequested.promise;
+    await assertOriginalFrame();
+    media.resolve();
+    await ready.waitFor();
+    assert.notEqual(await player.getAttribute("src"), originalSrc);
+    assert.ok(
+      Math.abs((await player.evaluate((el) => el.currentTime)) - 1.5) < 1 / 30,
+    );
+
+    await page.getByRole("button", { name: "1s", exact: true }).click();
+    await ready.waitFor();
+    const shortened = await player.evaluate((el) => [
+      el.duration,
+      el.currentTime,
+      el.paused,
+    ]);
+    assert.equal(shortened[0], 1);
+    assert.ok(shortened[1] > 0.9 && shortened[1] < 1);
+    assert.equal(shortened[2], true);
+
+    await page.getByRole("button", { name: "Full cut", exact: true }).click();
+    await ready.waitFor();
+    // Slow playback leaves time for a full native rerender on a busy CI runner.
+    await player.evaluate(async (el) => {
+      el.muted = true;
+      el.playbackRate = 0.25;
+      await el.play();
+    });
+    await page.getByLabel("Text overlay").fill("Revised");
+    assert.equal(
+      await page
+        .getByRole("button", { name: "Full cut", exact: true })
+        .getAttribute("aria-pressed"),
+      "true",
+    );
+    await ready.waitFor();
+    const playback = await player.evaluate((el) => ({
+      paused: el.paused,
+      time: el.currentTime,
+      rate: el.playbackRate,
+      muted: el.muted,
+    }));
+    assert.equal(playback.paused, false);
+    assert.ok(playback.time > 0);
+    assert.equal(playback.rate, 0.25);
+    assert.equal(playback.muted, true);
+
+    const fullCut = await player.getAttribute("src");
+    await page.route(
+      "**/api/renders",
+      (route) =>
+        route.fulfill({
+          json: { state: "failed", error: "Test render failure" },
+        }),
+      { times: 1 },
+    );
+    await page.getByLabel("Text overlay").fill("Final");
+    await page.getByRole("button", { name: "Retry preview" }).waitFor();
+    assert.equal(await player.getAttribute("src"), fullCut);
+    assert.equal(await photo.count(), 0);
+    await page.getByRole("button", { name: "Retry preview" }).click();
+    await ready.waitFor();
+    await page
+      .getByRole("button", { name: "Select shot 2", exact: true })
+      .click();
+    await photo.waitFor();
+    assert.equal(await photo.getAttribute("src"), assets[shots[1].assetId].url);
+    assert.equal(
+      await photo.evaluate((el) => getComputedStyle(el).objectFit),
+      "cover",
+    );
+    await ready.waitFor();
+    assert.equal(await player.evaluate((el) => el.currentTime), 0);
+  },
+);

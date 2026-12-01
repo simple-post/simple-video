@@ -278,6 +278,7 @@
   --_sv-grid: color-mix(in srgb, var(--_sv-text) 4%, transparent);
 }
 .sv-frame {
+  position: relative;
   height: 100%;
   max-width: 100%;
   min-height: 0;
@@ -287,10 +288,16 @@
 }
 .sv-frame video,
 .sv-frame img {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
   height: 100%;
   object-fit: contain;
+}
+.sv-frame video[aria-hidden="true"] {
+  opacity: 0;
+  pointer-events: none;
 }
 .sv-empty {
   display: flex;
