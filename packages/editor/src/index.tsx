@@ -10,10 +10,12 @@ import {
   Pencil,
   Plus,
   SlidersHorizontal,
+  Trash2,
   Undo2,
   Upload,
 } from "lucide-react";
 import {
+  createEmptyProject,
   createShot,
   aspectRatios,
   defaultAspectRatio,
@@ -53,6 +55,12 @@ export interface VideoHost {
   upload?(file: File): Promise<EditorAsset>;
   narrate?(input: Speech): Promise<EditorAsset>;
 }
+const defaultProjectName = createEmptyProject().name;
+type DraftHistoryEntry = {
+  project: VideoProject;
+  selected?: string;
+  narration?: { script: string; voice: Speech["voice"] };
+};
 export type EditorTheme = "simple-post" | "simple-photo";
 export interface VideoEditorProps {
   theme?: EditorTheme;
@@ -118,7 +126,7 @@ export function VideoEditor({
   const [error, setError] = useState("");
   const [script, setScript] = useState("");
   const [voice, setVoice] = useState<Speech["voice"]>("marin");
-  const [history, setHistory] = useState<VideoProject[]>([]);
+  const [history, setHistory] = useState<DraftHistoryEntry[]>([]);
   const latest = useRef(value);
   latest.current = value;
   const job = useRef<AbortController | null>(null);
@@ -140,6 +148,15 @@ export function VideoEditor({
   }, [shot?.id, index, panel]);
   const key = JSON.stringify(value);
   const ratio = value.aspectRatio ?? defaultAspectRatio;
+  const canClear = !!(
+    shot ||
+    value.music ||
+    value.voiceover ||
+    value.name !== defaultProjectName ||
+    ratio !== defaultAspectRatio ||
+    script ||
+    voice !== "marin"
+  );
   const canCrop = shot?.fit === "cover" && !!assets[shot.assetId]?.url;
   const editingCrop = mode === "crop" && canCrop;
   const previewProject: VideoProject | undefined = !shot
@@ -166,8 +183,11 @@ export function VideoEditor({
     },
     [],
   );
-  const change = (next: VideoProject) => {
-    const previous = latest.current;
+  const change = (
+    next: VideoProject,
+    narration?: DraftHistoryEntry["narration"],
+  ) => {
+    const previous = { project: latest.current, selected: shot?.id, narration };
     setHistory((h) => [...h.slice(-19), previous]);
     latest.current = next;
     onChange(next);
@@ -181,6 +201,26 @@ export function VideoEditor({
         s.id === shot?.id ? { ...s, ...changes } : s,
       ),
     });
+  }
+  function removePhoto() {
+    if (!shot) return;
+    const shots = value.shots.filter((candidate) => candidate.id !== shot.id);
+    change({ ...value, shots });
+    select(shots[Math.min(index, shots.length - 1)]?.id);
+    if (!shots.length || editingCrop) setMode("photo");
+    if (!shots.length) setMobilePanel("storyboard");
+  }
+  function clearProject() {
+    job.current?.abort();
+    job.current = null;
+    setRendering(false);
+    setActivity("");
+    change(createEmptyProject(), { script, voice });
+    select(undefined);
+    setMode("photo");
+    setMobilePanel("storyboard");
+    setScript("");
+    setVoice("marin");
   }
   function move(id: string, dest: number) {
     const from = value.shots.findIndex((s) => s.id === id);
@@ -290,7 +330,9 @@ export function VideoEditor({
         value,
         "export",
         controller.signal,
-        setActivity,
+        (message) => {
+          if (!controller.signal.aborted) setActivity(message);
+        },
       );
       if (!controller.signal.aborted) {
         setFinished({ key, video });
@@ -299,9 +341,11 @@ export function VideoEditor({
     } catch (e) {
       if (!controller.signal.aborted) setError((e as Error).message);
     } finally {
-      job.current = null;
-      setRendering(false);
-      setActivity("");
+      if (job.current === controller) {
+        job.current = null;
+        setRendering(false);
+        setActivity("");
+      }
     }
   }
   function trackControls(kind: "music" | "voiceover", title: string) {
@@ -442,7 +486,7 @@ export function VideoEditor({
               onChange={(e) => change({ ...value, name: e.target.value })}
               onBlur={() => {
                 if (!value.name.trim())
-                  change({ ...value, name: "Untitled cut" });
+                  change({ ...value, name: defaultProjectName });
               }}
             />
             <Pencil aria-hidden="true" />
@@ -452,9 +496,16 @@ export function VideoEditor({
           <button
             disabled={!history.length}
             onClick={() => {
-              const p = history.at(-1)!;
+              const previous = history.at(-1)!;
               setHistory((h) => h.slice(0, -1));
-              onChange(p);
+              latest.current = previous.project;
+              onChange(previous.project);
+              select(previous.selected);
+              if (previous.narration) {
+                setScript(previous.narration.script);
+                setVoice(previous.narration.voice);
+              }
+              setError("");
             }}
           >
             <Undo2 aria-hidden="true" />
@@ -513,19 +564,11 @@ export function VideoEditor({
               {shot && (
                 <div className="sv-tabs">
                   <button
-                    aria-pressed={mode !== "cut" && !editingCrop}
+                    aria-pressed={mode !== "cut"}
                     onClick={() => setMode("photo")}
                   >
                     Shot
                   </button>
-                  {canCrop && (
-                    <button
-                      aria-pressed={editingCrop}
-                      onClick={() => setMode("crop")}
-                    >
-                      Adjust crop
-                    </button>
-                  )}
                   <button
                     aria-pressed={mode === "cut"}
                     onClick={() => setMode("cut")}
@@ -625,15 +668,27 @@ export function VideoEditor({
                   {value.shots.length} / {MAX_SHOTS}
                 </small>
               </h2>
-              {host.upload && value.shots.length > 0 && (
-                <button
-                  disabled={uploading || value.shots.length >= MAX_SHOTS}
-                  onClick={() => photoInput.current?.click()}
-                >
-                  <Plus aria-hidden="true" />
-                  {importStatus || "Add photos"}
-                </button>
-              )}
+              <div className="sv-row">
+                {canClear && (
+                  <button
+                    type="button"
+                    className="sv-clear-project"
+                    disabled={uploading}
+                    onClick={clearProject}
+                  >
+                    Clear project
+                  </button>
+                )}
+                {host.upload && value.shots.length > 0 && (
+                  <button
+                    disabled={uploading || value.shots.length >= MAX_SHOTS}
+                    onClick={() => photoInput.current?.click()}
+                  >
+                    <Plus aria-hidden="true" />
+                    {importStatus || "Add photos"}
+                  </button>
+                )}
+              </div>
             </div>
             <input
               hidden
@@ -697,22 +752,36 @@ export function VideoEditor({
                 </button>
               ))}
             </div>
-            {shot && value.shots.length > 1 && (
-              <div className="sv-touch-order">
+            {shot && (
+              <div
+                className="sv-shot-actions"
+                role="group"
+                aria-label="Selected photo actions"
+              >
                 <small>
                   Shot {index + 1} of {value.shots.length}
                 </small>
-                <button
-                  disabled={index === 0}
-                  onClick={() => move(shot.id, index - 1)}
-                >
-                  Move earlier
-                </button>
-                <button
-                  disabled={index === value.shots.length - 1}
-                  onClick={() => move(shot.id, index + 1)}
-                >
-                  Move later
+                {value.shots.length > 1 && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={index === 0}
+                      onClick={() => move(shot.id, index - 1)}
+                    >
+                      Move earlier
+                    </button>
+                    <button
+                      type="button"
+                      disabled={index === value.shots.length - 1}
+                      onClick={() => move(shot.id, index + 1)}
+                    >
+                      Move later
+                    </button>
+                  </>
+                )}
+                <button type="button" onClick={removePhoto}>
+                  <Trash2 aria-hidden="true" />
+                  Remove photo
                 </button>
               </div>
             )}
@@ -735,15 +804,12 @@ export function VideoEditor({
             {shot ? (
               <ShotInspector
                 shot={shot}
-                index={index}
-                count={value.shots.length}
-                move={(to) => move(shot.id, to)}
                 patch={patch}
-                remove={() =>
-                  change({
-                    ...value,
-                    shots: value.shots.filter((s) => s.id !== shot.id),
-                  })
+                editingCrop={editingCrop}
+                toggleCrop={
+                  canCrop
+                    ? () => setMode(editingCrop ? "photo" : "crop")
+                    : undefined
                 }
                 applyToAll={() =>
                   change({

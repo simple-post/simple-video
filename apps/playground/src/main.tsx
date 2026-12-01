@@ -8,14 +8,13 @@ import {
   type VideoHost,
 } from "@simple-post/video-editor";
 import "@simple-post/video-editor/style.css";
-import { videoProjectSchema, type VideoProject } from "@simple-post/video-core";
+import {
+  createEmptyProject,
+  videoProjectSchema,
+  type VideoProject,
+} from "@simple-post/video-core";
 
 const draftKey = "simple-video.studio.v1";
-const empty: VideoProject = {
-  schemaVersion: 1,
-  name: "Untitled cut",
-  shots: [],
-};
 function restore(): {
   project: VideoProject;
   assets: Record<string, EditorAsset>;
@@ -36,7 +35,7 @@ function restore(): {
       return saved;
     }
   } catch {}
-  return { project: empty, assets: {} };
+  return { project: createEmptyProject(), assets: {} };
 }
 async function request(path: string, options?: RequestInit) {
   const response = await fetch(path, options);

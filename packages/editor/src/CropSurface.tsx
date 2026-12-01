@@ -31,7 +31,7 @@ export function CropSurface({
   const drag = useRef<Drag | null>(null);
   const [draft, setDraft] = useState<CropPosition>();
   useEffect(() => {
-    surface.current?.focus({ preventScroll: true });
+    surface.current?.focus();
   }, []);
 
   function overflow() {

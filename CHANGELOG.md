@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added undoable project clearing and selected-photo removal in the storyboard. Moved crop adjustment beside the shot’s framing setting.
+
 - Added live WebGL 2 shot previews with cached depth maps, scrubbing and on-device camera controls. Full cuts and exports use the native renderer.
 
 - Added touch-friendly editing panels, inline mobile preview playback, smaller photo uploads and storyboard thumbnails.

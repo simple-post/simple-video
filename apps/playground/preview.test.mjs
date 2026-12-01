@@ -246,7 +246,17 @@ test(
     const ratio = page.getByLabel("Aspect ratio");
     assert.equal(await ratio.inputValue(), "9:16");
     await ratio.selectOption("1:1");
-    await page.getByRole("button", { name: "Adjust crop" }).click();
+    await page.getByRole("button", { name: "Full cut", exact: true }).click();
+    await page
+      .getByRole("region", { name: "Shot settings" })
+      .getByRole("button", { name: "Adjust crop" })
+      .click();
+    assert.equal(
+      await page
+        .getByRole("button", { name: "Shot", exact: true })
+        .getAttribute("aria-pressed"),
+      "true",
+    );
     const crop = page.getByRole("group", { name: "Reposition photo" });
     await crop.locator("img").evaluate((img) => img.decode());
     const frame = await crop.boundingBox();
@@ -511,7 +521,11 @@ test(
       await page.locator(".sv-timeline img").first().getAttribute("src"),
       /thumbnail=1$/,
     );
-    await page.getByRole("button", { name: "Adjust crop" }).tap();
+    await tools.getByRole("button", { name: "Shot settings" }).tap();
+    await page
+      .getByRole("region", { name: "Shot settings" })
+      .getByRole("button", { name: "Adjust crop" })
+      .tap();
     const crop = page.getByRole("group", { name: "Reposition photo" });
     await crop.locator("img").evaluate((img) => img.decode());
     const r = await crop.boundingBox();
@@ -560,6 +574,19 @@ test(
       await page
         .getByRole("button", { name: "Add photos", exact: true })
         .isVisible(),
+    );
+    const storyboard = page.getByRole("region", { name: "Storyboard" });
+    await storyboard.getByRole("button", { name: "Remove photo" }).tap();
+    assert.equal(
+      await storyboard.getByRole("button", { name: /Select shot/ }).count(),
+      1,
+    );
+    await storyboard.getByRole("button", { name: "Clear project" }).tap();
+    await page.getByRole("button", { name: "Choose photos" }).waitFor();
+    await page.getByRole("button", { name: "Undo", exact: true }).tap();
+    assert.equal(
+      await storyboard.getByRole("button", { name: /Select shot/ }).count(),
+      1,
     );
   },
 );
@@ -737,3 +764,89 @@ test(
     await page.getByText("Ready to play", { exact: true }).waitFor();
   },
 );
+
+test("storyboard removal targets one occurrence and clear resets the draft with undo", async (t) => {
+  const { page, url } = await openStudio(t);
+  const bytes = await sharp({
+    create: { width: 64, height: 32, channels: 3, background: "#37485e" },
+  })
+    .png()
+    .toBuffer();
+  const photo = await (
+    await fetch(url + "/api/assets", {
+      method: "POST",
+      headers: { "content-type": "image/png", "x-simple-video": "1" },
+      body: bytes,
+    })
+  ).json();
+  const [music, voiceover] = await (await fetch(url + "/api/music")).json();
+  const project = {
+    schemaVersion: 1,
+    name: "My edit",
+    aspectRatio: "1:1",
+    shots: ["one", "two", "three"].map((id) => ({
+      ...createShot(id, photo.id),
+      direction: "still",
+      caption: id,
+    })),
+    music: { assetId: music.id, startSeconds: 0, gainDb: -12 },
+    voiceover: { assetId: voiceover.id, startSeconds: 1, gainDb: -2 },
+  };
+  await seedDraft(page, {
+    project,
+    assets: Object.fromEntries([photo, music, voiceover].map((a) => [a.id, a])),
+  });
+  await page.goto(url);
+  const board = page.getByRole("region", { name: "Storyboard" });
+  const remove = board.getByRole("button", { name: "Remove photo" });
+  const clear = board.getByRole("button", { name: "Clear project" });
+  const undo = page.getByRole("button", { name: "Undo", exact: true });
+  const readProject = () =>
+    page.evaluate(
+      () => JSON.parse(localStorage.getItem("simple-video.studio.v1")).project,
+    );
+  await board.getByRole("button", { name: "Select shot 2" }).click();
+  await remove.click();
+  assert.deepEqual(
+    (await readProject()).shots.map((s) => s.id),
+    ["one", "three"],
+  );
+  assert.equal(await page.getByLabel("Text overlay").inputValue(), "three");
+  await undo.click();
+  assert.deepEqual(await readProject(), project);
+  assert.equal(await page.getByLabel("Text overlay").inputValue(), "two");
+  await page.getByText("Generate AI voiceover", { exact: true }).click();
+  const narration = page
+    .locator("details")
+    .filter({ has: page.getByText("Generate AI voiceover", { exact: true }) });
+  const script = narration.getByRole("textbox");
+  const voice = narration.getByRole("combobox");
+  await script.fill("Narration draft");
+  await voice.selectOption("cedar");
+  await clear.click();
+  await page.getByRole("button", { name: "Choose photos" }).waitFor();
+  assert.deepEqual(await readProject(), {
+    schemaVersion: 1,
+    name: "Untitled cut",
+    shots: [],
+  });
+  assert.equal(await page.getByLabel("Aspect ratio").inputValue(), "9:16");
+  assert.equal(await script.inputValue(), "");
+  assert.ok(
+    await page.getByRole("button", { name: "Export MP4" }).isDisabled(),
+  );
+  await undo.click();
+  assert.deepEqual(await readProject(), project);
+  assert.equal(await script.inputValue(), "Narration draft");
+  assert.equal(await voice.inputValue(), "cedar");
+  await remove.click();
+  await remove.click();
+  await remove.click();
+  assert.equal((await readProject()).shots.length, 0);
+  assert.deepEqual((await readProject()).music, project.music);
+  await clear.click();
+  await page.reload();
+  await page.getByRole("button", { name: "Choose photos" }).waitFor();
+  assert.equal((await readProject()).name, "Untitled cut");
+  assert.ok((await fetch(new URL(photo.url, url))).ok);
+});

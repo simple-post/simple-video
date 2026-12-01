@@ -97,6 +97,9 @@ export const videoProjectSchema = z
     "Shot IDs must be unique",
   );
 export type VideoProject = z.infer<typeof videoProjectSchema>;
+export function createEmptyProject(): VideoProject {
+  return { schemaVersion: 1, name: "Untitled cut", shots: [] };
+}
 export type Track = z.infer<typeof audioTrack>;
 export type Profile = "preview" | "export";
 export function totalFrames(project: VideoProject) {

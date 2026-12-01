@@ -1,3 +1,4 @@
+import { Crop } from "lucide-react";
 import { directions, FPS, type Shot } from "@simple-post/video-core";
 const labels: Record<Shot["direction"], string> = {
   right: "Right",
@@ -35,31 +36,36 @@ function MotionAmount({
 
 export function ShotInspector({
   shot,
-  index,
-  count,
-  move,
-  remove,
+  editingCrop,
+  toggleCrop,
   patch,
   applyToAll,
 }: {
   shot: Shot;
-  index: number;
-  count: number;
-  move: (index: number) => void;
-  remove: () => void;
+  editingCrop: boolean;
+  toggleCrop?: () => void;
   patch: (changes: Partial<Shot>) => void;
   applyToAll: () => void;
 }) {
   return (
     <section className="sv-inspect">
-      <div className="sv-row">
-        <button disabled={index <= 0} onClick={() => move(index - 1)}>
-          Move earlier
-        </button>
-        <button disabled={index === count - 1} onClick={() => move(index + 1)}>
-          Move later
-        </button>
-        <button onClick={remove}>Remove</button>
+      <div className="sv-framing-controls">
+        <label>
+          Framing
+          <select
+            value={shot.fit}
+            onChange={(e) => patch({ fit: e.target.value as Shot["fit"] })}
+          >
+            <option value="cover">Fill frame</option>
+            <option value="contain">Fit whole photo</option>
+          </select>
+        </label>
+        {toggleCrop && (
+          <button type="button" aria-pressed={editingCrop} onClick={toggleCrop}>
+            <Crop aria-hidden="true" />
+            Adjust crop
+          </button>
+        )}
       </div>
       <label>
         Duration (seconds)
@@ -185,16 +191,6 @@ export function ShotInspector({
           />
         )}
       </fieldset>
-      <label>
-        Framing
-        <select
-          value={shot.fit}
-          onChange={(e) => patch({ fit: e.target.value as Shot["fit"] })}
-        >
-          <option value="cover">Fill frame</option>
-          <option value="contain">Fit whole photo</option>
-        </select>
-      </label>
       <button onClick={applyToAll}>Apply timing and motion to all</button>
       <label>
         Text overlay
