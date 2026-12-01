@@ -1,4 +1,4 @@
-import type { CameraMove } from "./camera.js";
+import type { CameraMove } from "@simple-post/video-core";
 import type { CropPosition } from "@simple-post/video-core";
 import { z } from "zod";
 import {

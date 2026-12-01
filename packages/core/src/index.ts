@@ -120,3 +120,27 @@ export const projectFileSchema = z.strictObject({
   project: videoProjectSchema,
   files: z.record(assetId, z.string().min(1)),
 });
+
+export type CameraMove = { zoom: number; panX: number; panY: number };
+
+export function cameraMove({ zoom, pan }: Shot): CameraMove | undefined {
+  const scale =
+    zoom?.direction === "in"
+      ? zoom.amount
+      : zoom?.direction === "out"
+        ? -zoom.amount
+        : 0;
+  const panX =
+    pan?.direction === "right"
+      ? pan.amount
+      : pan?.direction === "left"
+        ? -pan.amount
+        : 0;
+  const panY =
+    pan?.direction === "down"
+      ? pan.amount
+      : pan?.direction === "up"
+        ? -pan.amount
+        : 0;
+  if (scale || panX || panY) return { zoom: scale, panX, panY };
+}

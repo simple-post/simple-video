@@ -19,6 +19,8 @@ import sharp from "sharp";
 import { videoProjectSchema, speechSchema } from "@simple-post/video-core";
 import {
   renderProject,
+  preparePhotoDepth,
+  DEPTH_VERSION,
   RENDER_VERSION,
   scoreWav,
 } from "@simple-post/video/renderer";
@@ -116,6 +118,7 @@ export async function createPlayground({
   accessToken,
   publicAccess,
   render = renderProject,
+  prepareDepth = preparePhotoDepth,
   narrate = generateNarration,
 }) {
   if (!isIPv4(bindAddress) || bindAddress === "0.0.0.0")
@@ -160,8 +163,7 @@ export async function createPlayground({
       ...(type.startsWith("image/") && { thumbnailUrl: url + "?thumbnail=1" }),
     };
   }
-  async function startJob(project, profile) {
-    const id = sha(JSON.stringify([RENDER_VERSION, project, profile]));
+  async function enqueue(id, perform, validate) {
     if (active.has(id)) return active.get(id);
     try {
       const saved = JSON.parse(
@@ -171,17 +173,7 @@ export async function createPlayground({
     } catch (e) {
       if (e.code !== "ENOENT") throw e;
     }
-    const inputs = project.shots.map((s) => [s.assetId, "image/"]);
-    for (const t of [project.music, project.voiceover])
-      if (t) inputs.push([t.assetId, "audio/"]);
-    const files = Object.create(null);
-    for (const [key, prefix] of inputs) {
-      if (!isId(key)) throw httpError(400, "Unknown asset.");
-      const meta = await assetMeta(key);
-      if (!meta.type.startsWith(prefix))
-        throw httpError(400, "Asset type does not match the project.");
-      files[key] = join(assets, key);
-    }
+    if (validate) await validate();
     if (active.has(id)) return active.get(id);
     if (active.size >= 20)
       throw httpError(429, "Render queue is full. Try again shortly.");
@@ -191,28 +183,11 @@ export async function createPlayground({
       .then(async () => {
         try {
           job.state = "running";
-          const result = await render(project, {
-            root: join(root, "cache"),
-            files,
-            profile,
-            onStage: (message) => {
-              job.progress = message;
-            },
+          const result = await perform((message) => {
+            job.progress = message;
           });
-          try {
-            await copyFile(result.output, join(jobs, id + ".mp4"));
-            await copyFile(result.poster, join(jobs, id + ".jpg"));
-          } finally {
-            await result.dispose();
-          }
           delete job.progress;
-          Object.assign(job, {
-            state: "ready",
-            url: "/renders/" + id + ".mp4",
-            poster: "/renders/" + id + ".jpg",
-            report: result.report,
-            credits: result.credits,
-          });
+          Object.assign(job, result, { state: "ready" });
         } catch (e) {
           Object.assign(job, { state: "failed", error: e.message });
         }
@@ -224,6 +199,61 @@ export async function createPlayground({
       })
       .finally(() => active.delete(id));
     return job;
+  }
+  async function startJob(project, profile) {
+    const id = sha(JSON.stringify([RENDER_VERSION, project, profile]));
+    const inputs = project.shots.map((s) => [s.assetId, "image/"]);
+    for (const t of [project.music, project.voiceover])
+      if (t) inputs.push([t.assetId, "audio/"]);
+    const files = Object.create(null);
+    async function validateAssets() {
+      for (const [key, prefix] of inputs) {
+        if (!isId(key)) throw httpError(400, "Unknown asset.");
+        const meta = await assetMeta(key);
+        if (!meta.type.startsWith(prefix))
+          throw httpError(400, "Asset type does not match the project.");
+        files[key] = join(assets, key);
+      }
+    }
+    return enqueue(
+      id,
+      async (onStage) => {
+        const result = await render(project, {
+          root: join(root, "cache"),
+          files,
+          profile,
+          onStage,
+        });
+        try {
+          await copyFile(result.output, join(jobs, id + ".mp4"));
+          await copyFile(result.poster, join(jobs, id + ".jpg"));
+          return {
+            url: "/renders/" + id + ".mp4",
+            poster: "/renders/" + id + ".jpg",
+            report: result.report,
+            credits: result.credits,
+          };
+        } finally {
+          await result.dispose();
+        }
+      },
+      validateAssets,
+    );
+  }
+  async function startDepth(assetId) {
+    if (!isId(assetId) || !(await assetMeta(assetId)).type.startsWith("image/"))
+      throw httpError(400, "Choose a photo for depth estimation.");
+    const id = sha(
+      JSON.stringify(["live-depth-v1", DEPTH_VERSION, RENDER_VERSION, assetId]),
+    );
+    return enqueue(id, async (onStage) => {
+      const png = await prepareDepth(
+        join(assets, assetId),
+        join(root, "cache"),
+        onStage,
+      );
+      return { url: (await storeAsset(png, "image/png")).url };
+    });
   }
   let musicLibrary;
   async function loadMusicLibrary() {
@@ -402,6 +432,10 @@ export async function createPlayground({
           }
           return reply(res, mediaLinks(await take));
         }
+        if (path === "/api/depth") {
+          const { assetId } = await json(req);
+          return reply(res, mediaLinks(await startDepth(assetId)), 202);
+        }
         if (path === "/api/renders") {
           const data = await json(req);
           if (!["preview", "export"].includes(data.profile))
@@ -426,7 +460,7 @@ export async function createPlayground({
           });
           return reply(res, (await musicLibrary).map(mediaLinks));
         }
-        if (area === "api" && key === "renders") {
+        if (area === "api" && (key === "renders" || key === "depth")) {
           const id = path.split("/")[3];
           if (isId(id))
             return reply(

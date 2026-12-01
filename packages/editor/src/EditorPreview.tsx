@@ -18,10 +18,12 @@ import {
 import type { VideoHost, VideoResult } from "./index.js";
 
 import { CropSurface, objectPosition } from "./CropSurface.js";
+import { useLiveShot } from "./useLiveShot.js";
 type Take = { revision: string; framing: string; video: VideoResult };
 
 export function EditorPreview({
   project,
+  liveShot,
   ratio,
   cropTool,
   host,
@@ -30,6 +32,7 @@ export function EditorPreview({
   children,
 }: {
   project?: VideoProject;
+  liveShot: boolean;
   ratio: AspectRatio;
   cropTool?: { change: (position: CropPosition) => void; done: () => void };
   host: VideoHost;
@@ -56,6 +59,12 @@ export function EditorPreview({
   const size = videoDimensions(ratio, "preview");
   const framing = JSON.stringify([ratio, first?.cropPosition ?? centerCrop]);
   const editing = !!cropTool;
+  const live = useLiveShot(
+    first,
+    photo,
+    liveShot ? host.prepareDepth : undefined,
+    editing,
+  );
   const holdPhoto =
     !!photo && project?.shots.length === 1 && shown?.framing !== framing;
   const recipe = JSON.stringify(project);
@@ -74,7 +83,7 @@ export function EditorPreview({
       player.current?.pause();
       return;
     }
-    if (!recipe) return;
+    if (!recipe || live.enabled) return;
     const controller = new AbortController();
     const timeout = setTimeout(async () => {
       try {
@@ -103,7 +112,7 @@ export function EditorPreview({
       clearTimeout(timeout);
       controller.abort();
     };
-  }, [host, recipe, revision, framing, editing]);
+  }, [host, recipe, revision, framing, editing, live.enabled]);
 
   // Keep the outgoing element on screen until the replacement has decoded
   // a frame at the current playhead. Reuse the preloaded element on promotion.
@@ -123,6 +132,7 @@ export function EditorPreview({
     setShown(take);
   }
 
+  const takes = live.enabled ? [] : [shown, incoming];
   const seconds = project ? totalFrames(project) / FPS : 0;
   return (
     <>
@@ -150,20 +160,23 @@ export function EditorPreview({
                 onDone={cropTool.done}
               />
             )}
-            {!editing && (!shown || holdPhoto) && photo && (
-              <img
-                src={photo}
-                alt="Selected photo"
-                style={{
-                  objectFit: project.shots[0].fit,
-                  objectPosition:
-                    first?.fit === "cover"
-                      ? objectPosition(first.cropPosition)
-                      : "center",
-                }}
-              />
-            )}
-            {[shown, incoming].map((take) => {
+            {!editing &&
+              (live.enabled ? !live.photoReady : !shown || holdPhoto) &&
+              photo && (
+                <img
+                  src={photo}
+                  alt="Selected photo"
+                  style={{
+                    objectFit: project.shots[0].fit,
+                    objectPosition:
+                      first?.fit === "cover"
+                        ? objectPosition(first.cropPosition)
+                        : "center",
+                  }}
+                />
+              )}
+            {live.view}
+            {takes.map((take) => {
               if (!take) return null;
               // Mobile browsers can defer decoding until the user presses Play.
               // Expose the first playable result as soon as its URL is available.
@@ -248,7 +261,8 @@ export function EditorPreview({
                 />
               );
             })}
-            {!editing &&
+            {!live.enabled &&
+              !editing &&
               !holdPhoto &&
               shown &&
               tapToStart === shown.revision && (
@@ -270,6 +284,7 @@ export function EditorPreview({
           children
         )}
       </div>
+      {live.controls}
       {cropTool && (
         <div className="sv-crop-tools">
           <span>Drag the photo or use the arrow keys.</span>
@@ -293,42 +308,50 @@ export function EditorPreview({
         <span>
           {editing
             ? "Adjusting crop"
-            : !project
-              ? "No shots yet"
-              : error
-                ? "Preview unavailable"
-                : shown?.revision === revision
-                  ? "Ready to play"
-                  : progress?.revision === revision
-                    ? progress.message
-                    : shown
-                      ? "Updating preview…"
-                      : "Rendering preview…"}
+            : live.enabled
+              ? live.status
+              : !project
+                ? "No shots yet"
+                : error
+                  ? "Preview unavailable"
+                  : shown?.revision === revision
+                    ? "Ready to play"
+                    : progress?.revision === revision
+                      ? progress.message
+                      : shown
+                        ? "Updating preview…"
+                        : "Rendering preview…"}
         </span>
+        {live.failure && !editing && (
+          <span>Rendered preview · {live.failure}</span>
+        )}
         <span>
           {new Date(seconds * 1000).toISOString().slice(14, 19)} · {ratio} · 30
           fps
         </span>
       </div>
-      {incoming && waitingForPlay === incoming.revision && !error && (
-        <button
-          type="button"
-          onClick={() => {
-            const next = pendingPlayer.current;
-            if (!next) return;
-            player.current?.pause();
-            void next
-              .play()
-              .then(() => {
-                if (pendingPlayer.current === next) reveal(incoming, next);
-              })
-              .catch(() => {});
-          }}
-        >
-          Play updated preview
-        </button>
-      )}
-      {error && (
+      {!live.enabled &&
+        incoming &&
+        waitingForPlay === incoming.revision &&
+        !error && (
+          <button
+            type="button"
+            onClick={() => {
+              const next = pendingPlayer.current;
+              if (!next) return;
+              player.current?.pause();
+              void next
+                .play()
+                .then(() => {
+                  if (pendingPlayer.current === next) reveal(incoming, next);
+                })
+                .catch(() => {});
+            }}
+          >
+            Play updated preview
+          </button>
+        )}
+      {!live.enabled && error && (
         <p className="sv-error" role="alert">
           {error}{" "}
           <button onClick={() => retry((n) => n + 1)}>Retry preview</button>

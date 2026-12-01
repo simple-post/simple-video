@@ -44,6 +44,12 @@ export interface VideoHost {
     signal: AbortSignal,
     onProgress: (message: string) => void,
   ): Promise<VideoResult>;
+  /** URL of the grayscale depth image, aligned to the full photo, white nearest. */
+  prepareDepth?(
+    assetId: string,
+    signal: AbortSignal,
+    onProgress: (message: string) => void,
+  ): Promise<string>;
   upload?(file: File): Promise<EditorAsset>;
   narrate?(input: Speech): Promise<EditorAsset>;
 }
@@ -532,6 +538,7 @@ export function VideoEditor({
             <EditorPreview
               key={previewSubject}
               project={previewProject}
+              liveShot={mode !== "cut"}
               ratio={ratio}
               cropTool={
                 editingCrop

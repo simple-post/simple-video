@@ -266,3 +266,74 @@ test("a tunnel mounts the editor, assets and API under its exact HTTPS URL", asy
   );
   assert.equal((await remote(asset.url, { cookie })).status, 200);
 });
+
+test("depth requests share work, reuse the saved texture after restart, and accept only photos", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "simple-video-depth-"));
+  const png = await sharp({
+    create: { width: 10, height: 6, channels: 3, background: "white" },
+  })
+    .png()
+    .toBuffer();
+  const gate = Promise.withResolvers();
+  let calls = 0,
+    server,
+    url;
+  async function start() {
+    server = await createPlayground({
+      root,
+      prepareDepth: async (_photo, _cache, stage) => {
+        calls++;
+        stage("Preparing depth edges");
+        await gate.promise;
+        return png;
+      },
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    url = "http://127.0.0.1:" + server.address().port;
+  }
+  const close = () => new Promise((resolve) => server.close(resolve));
+  t.after(async () => {
+    gate.resolve();
+    await close();
+    await rm(root, { recursive: true, force: true });
+  });
+  await start();
+  const headers = { "x-simple-video": "1", "content-type": "application/json" };
+  const requestDepth = (assetId) =>
+    fetch(url + "/api/depth", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ assetId }),
+    });
+  const audio = (await (await fetch(url + "/api/music")).json())[0];
+  assert.equal((await requestDepth(audio.id)).status, 400);
+  const a = await (
+    await fetch(url + "/api/assets", {
+      method: "POST",
+      headers: { ...headers, "content-type": "image/png" },
+      body: png,
+    })
+  ).json();
+  const [first, second] = await Promise.all([
+    requestDepth(a.id),
+    requestDepth(a.id),
+  ]).then((rs) => Promise.all(rs.map((r) => r.json())));
+  assert.equal(first.id, second.id);
+  gate.resolve();
+  let job;
+  for (let i = 0; i < 100; i++) {
+    job = await (await fetch(url + "/api/depth/" + first.id)).json();
+    if (job.state === "ready") break;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.equal(job.state, "ready", job.error);
+  assert.deepEqual(
+    Buffer.from(await (await fetch(url + job.url)).arrayBuffer()),
+    png,
+  );
+  await close();
+  await start();
+  assert.equal((await (await requestDepth(a.id)).json()).url, job.url);
+  assert.equal(calls, 1);
+});

@@ -10,9 +10,9 @@ import sharp from "sharp";
 import { createShot } from "@simple-post/video-core";
 import { createPlayground } from "./server.mjs";
 
-async function openStudio(t, options) {
+async function openStudio(t, options, backend = {}) {
   const root = await mkdtemp(join(tmpdir(), "video-preview-"));
-  const server = await createPlayground({ root });
+  const server = await createPlayground({ root, ...backend });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   let browser;
@@ -25,11 +25,27 @@ async function openStudio(t, options) {
     await rm(root, { force: true, recursive: true, maxRetries: 5 });
   });
   const url = "http://127.0.0.1:" + server.address().port;
-  browser = await chromium.launch({ channel: "chrome" });
+  browser = await chromium.launch({
+    channel: "chrome",
+    // Hosted Linux runners exercise the real shader through a software GPU.
+    args:
+      process.platform === "linux"
+        ? ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
+        : [],
+  });
   const page = await browser.newPage(options);
   return { page, url, root, server };
 }
 
+// These tests exercise the rendered-preview fallback on devices without WebGL.
+async function disableWebGL(page) {
+  await page.addInitScript(() => {
+    const original = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+      return type === "webgl2" ? null : original.call(this, type, ...args);
+    };
+  });
+}
 async function seedDraft(page, draft) {
   await page.addInitScript((initial) => {
     const key = "simple-video.studio.v1";
@@ -43,6 +59,7 @@ test(
   { timeout: 60000 },
   async (t) => {
     const { page, url } = await openStudio(t);
+    await disableWebGL(page);
     const shots = [],
       assets = {};
     for (const [index, background] of ["#245575", "#975131"].entries()) {
@@ -201,6 +218,7 @@ test(
   { timeout: 60000 },
   async (t) => {
     const { page, url, root } = await openStudio(t);
+    await disableWebGL(page);
     const bytes = await sharp(
       Buffer.from(
         '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="200"><rect width="200" height="200" fill="red"/><rect x="200" width="200" height="200" fill="lime"/><rect x="400" width="200" height="200" fill="blue"/></svg>',
@@ -364,6 +382,7 @@ test(
   { timeout: 30000 },
   async (t) => {
     const { page, url } = await openStudio(t);
+    await disableWebGL(page);
     const bytes = await sharp({
       create: { width: 160, height: 80, channels: 3, background: "#337799" },
     })
@@ -551,6 +570,7 @@ test("large phone JPEGs upload at render size and one unreadable file preserves 
     isMobile: true,
     hasTouch: true,
   });
+  await disableWebGL(page);
   const { randomBytes } = await import("node:crypto");
   const width = 3600,
     height = 1600;
@@ -605,3 +625,115 @@ test("large phone JPEGs upload at render size and one unreadable file preserves 
   await page.getByRole("button", { name: "Select shot 1" }).waitFor();
   assert.match(await page.getByRole("alert").textContent(), /corrupt\.png/);
 });
+
+test(
+  "live shot uses one depth map for edits, touch playback and scrubbing, then renders the full cut",
+  { timeout: 60000 },
+  async (t) => {
+    let estimates = 0;
+    const depth = await sharp(
+      Buffer.from(
+        '<svg width="320" height="240"><rect width="320" height="240" fill="black"/><rect x="70" y="40" width="100" height="160" fill="white"/></svg>',
+      ),
+    )
+      .png()
+      .toBuffer();
+    const gate = Promise.withResolvers();
+    t.after(() => gate.resolve());
+    const { page, url } = await openStudio(
+      t,
+      {
+        viewport: { width: 390, height: 820 },
+        deviceScaleFactor: 2,
+        isMobile: true,
+        hasTouch: true,
+      },
+      {
+        prepareDepth: async (_photo, _cache, stage) => {
+          estimates++;
+          stage("Estimating the photo’s depth map");
+          await gate.promise;
+          return depth;
+        },
+      },
+    );
+    const image = await sharp(
+      Buffer.from(
+        '<svg width="320" height="240"><rect width="320" height="240" fill="#227799"/><rect x="70" y="40" width="100" height="160" fill="#fcb501"/></svg>',
+      ),
+    )
+      .png()
+      .toBuffer();
+    let preparations = 0,
+      renders = 0;
+    page.on("request", (r) => {
+      if (r.method() === "POST" && r.url().endsWith("/api/depth"))
+        preparations++;
+      if (r.method() === "POST" && r.url().endsWith("/api/renders")) renders++;
+    });
+    await page.goto(url);
+    await page.getByLabel("Upload photos").setInputFiles({
+      name: "relief.png",
+      mimeType: "image/png",
+      buffer: image,
+    });
+    await page
+      .getByText("Estimating the photo’s depth map", { exact: true })
+      .waitFor();
+    gate.resolve();
+    const ready = page.getByText("Live preview", { exact: true });
+    await ready.waitFor();
+    const canvas = page.getByRole("img", { name: "Live shot preview" });
+    const handle = await canvas.elementHandle();
+    assert.ok(await canvas.evaluate((c) => c.width > c.clientWidth));
+    const tools = page.getByRole("group", { name: "Editing panels" });
+    await tools.getByRole("button", { name: "Shot settings" }).tap();
+    const scrub = page.getByRole("slider", { name: "Shot playhead" });
+    await scrub.fill("54");
+    const before = await canvas.screenshot();
+    await page.getByLabel("Parallax direction").selectOption("left");
+    assert.notDeepEqual(await canvas.screenshot(), before);
+    await page
+      .getByRole("combobox", { name: "Zoom", exact: true })
+      .selectOption("out");
+    await page
+      .getByRole("combobox", { name: "Pan", exact: true })
+      .selectOption("up");
+    await page.getByLabel("Text overlay").fill("Live caption");
+    await page.locator(".sv-live-caption").getByText("Live caption").waitFor();
+    await page.getByLabel("Framing").selectOption("contain");
+    await page.getByLabel("Aspect ratio").selectOption("16:9");
+    assert.ok(await canvas.evaluate((el, old) => el === old, handle));
+    assert.equal(await scrub.inputValue(), "54");
+    await page.getByRole("button", { name: "1s", exact: true }).tap();
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[aria-label="Shot playhead"]').value === "29",
+    );
+    await page.getByRole("button", { name: "Play preview" }).tap();
+    await page.waitForFunction(
+      () =>
+        Number(document.querySelector('[aria-label="Shot playhead"]').value) <
+        29,
+    );
+    await page.getByRole("button", { name: "Pause preview" }).tap();
+    await page.getByLabel("Parallax direction").selectOption("still");
+    await page.getByLabel("Parallax direction").selectOption("diagonal-back");
+    await ready.waitFor();
+    assert.equal(estimates, 1);
+    assert.equal(preparations, 1);
+    assert.equal(renders, 0);
+    // A full-cut preview uses the native player, even for one silent shot.
+    await page.getByLabel("Parallax direction").selectOption("still");
+    await page.getByRole("button", { name: "Full cut", exact: true }).tap();
+    await page.getByText("Ready to play", { exact: true }).waitFor();
+    assert.equal(renders, 1);
+    await page.getByRole("button", { name: "Shot", exact: true }).tap();
+    await ready.waitFor();
+    await canvas.evaluate((el) =>
+      el.getContext("webgl2").getExtension("WEBGL_lose_context").loseContext(),
+    );
+    await page.getByText("Rendered preview · Graphics context lost").waitFor();
+    await page.getByText("Ready to play", { exact: true }).waitFor();
+  },
+);

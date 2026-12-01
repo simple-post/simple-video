@@ -1,29 +1,4 @@
-import type { Shot } from "@simple-post/video-core";
-
-export type CameraMove = { zoom: number; panX: number; panY: number };
-
-export function cameraMove({ zoom, pan }: Shot): CameraMove | undefined {
-  const scale =
-    zoom?.direction === "in"
-      ? zoom.amount
-      : zoom?.direction === "out"
-        ? -zoom.amount
-        : 0;
-  const panX =
-    pan?.direction === "right"
-      ? pan.amount
-      : pan?.direction === "left"
-        ? -pan.amount
-        : 0;
-  const panY =
-    pan?.direction === "down"
-      ? pan.amount
-      : pan?.direction === "up"
-        ? -pan.amount
-        : 0;
-  if (scale || panX || panY) return { zoom: scale, panX, panY };
-}
-
+import type { CameraMove } from "@simple-post/video-core";
 // Pan distance is measured in output-frame widths/heights. Reserve enough margin
 // at the widest point to pan without uncovering a frame edge.
 export function cameraFilter(

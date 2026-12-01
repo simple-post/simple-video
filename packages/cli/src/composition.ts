@@ -1,7 +1,8 @@
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import sharp from "sharp";
 import {
+  cameraMove,
   FPS,
   totalFrames,
   videoDimensions,
@@ -18,9 +19,11 @@ import {
 } from "./render.js";
 import { exists } from "./runtime.js";
 import { atomic, command, fileHash, withLock } from "./io.js";
-import { cameraMove } from "./camera.js";
+import { depthMap } from "./depth.js";
+import { thickenDepth } from "./depthflow.js";
 import { mixTracks } from "./tracks.js";
 
+export { DEPTH_VERSION } from "./depth.js";
 export { RENDER_VERSION } from "./render.js";
 export { scoreWav } from "./soundtrack.js";
 export type RenderOptions = {
@@ -30,6 +33,43 @@ export type RenderOptions = {
   progress?: (shot: number, total: number) => void;
   onStage?: (message: string) => void;
 };
+
+async function normalizePhoto(path: string, root: string) {
+  const output = resolve(root, "normalized", (await fileHash(path)) + ".png");
+  if (!(await exists(output))) {
+    const image = await sharp(path, { limitInputPixels: 100_000_000 })
+      .rotate()
+      .resize({
+        width: 2560,
+        height: 2560,
+        fit: "inside",
+        withoutEnlargement: true,
+      })
+      .toColourspace("srgb")
+      .png()
+      .toBuffer();
+    await atomic(output, image);
+  }
+  return output;
+}
+
+/** Prepare the same silhouette-protected depth texture used by native export. */
+export async function preparePhotoDepth(
+  path: string,
+  root: string,
+  onStage?: (message: string) => void,
+) {
+  onStage?.("Preparing photo");
+  const photo = await readFile(await normalizePhoto(path, root));
+  const map = await depthMap(
+    photo,
+    resolve(root, "renders", RENDER_VERSION, "depth"),
+    undefined,
+    onStage,
+  );
+  onStage?.("Preparing depth edges");
+  return thickenDepth(map);
+}
 
 /** Trusted host boundary. Only the host resolves asset IDs to local files. */
 export async function renderProject(
@@ -68,26 +108,8 @@ export async function renderProject(
       spec.video.audio = "silent";
       const assets: Record<string, string> = Object.create(null);
       options.onStage?.("Preparing photos");
-      const normalized = resolve(root, "normalized");
-      await mkdir(normalized, { recursive: true });
       for (const id of new Set(project.shots.map((s) => s.assetId))) {
-        const path = source(id);
-        const output = resolve(normalized, (await fileHash(path)) + ".png");
-        if (!(await exists(output))) {
-          const image = await sharp(path, { limitInputPixels: 100_000_000 })
-            .rotate()
-            .resize({
-              width: 2560,
-              height: 2560,
-              fit: "inside",
-              withoutEnlargement: true,
-            })
-            .toColourspace("srgb")
-            .png()
-            .toBuffer();
-          await atomic(output, image);
-        }
-        assets[id] = output;
+        assets[id] = await normalizePhoto(source(id), root);
       }
       const clips: string[] = [];
       for (const [index, shot] of project.shots.entries()) {

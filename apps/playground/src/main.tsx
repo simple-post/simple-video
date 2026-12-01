@@ -58,6 +58,27 @@ const post = (path: string, data: unknown, signal?: AbortSignal) =>
     body: JSON.stringify(data),
     signal,
   });
+async function waitForJob(
+  path: string,
+  input: unknown,
+  signal: AbortSignal,
+  onProgress: (message: string) => void,
+) {
+  let job = await post(path, input, signal);
+  while (job.state !== "ready") {
+    if (job.state === "failed") throw Error(job.error);
+    onProgress(
+      job.progress ??
+        (job.state === "queued"
+          ? "Waiting in processing queue"
+          : "Preparing media"),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    signal.throwIfAborted();
+    job = await request(path + "/" + job.id, { signal });
+  }
+  return job;
+}
 function Studio() {
   const [theme, setTheme] = useState<EditorTheme>(() =>
     new URL(location.href).searchParams.get("theme") === "simple-photo"
@@ -120,20 +141,15 @@ function Studio() {
           ...(await post("api/narration", input)),
           name: "AI narration · " + input.voice,
         }),
+      prepareDepth: async (assetId, signal, onProgress) =>
+        (await waitForJob("api/depth", { assetId }, signal, onProgress)).url,
       render: async (project, profile, signal, onProgress) => {
-        let job = await post("api/renders", { project, profile }, signal);
-        while (job.state !== "ready") {
-          if (job.state === "failed") throw Error(job.error);
-          onProgress(
-            job.progress ??
-              (job.state === "queued"
-                ? "Waiting in render queue"
-                : "Preparing render"),
-          );
-          await new Promise((resolve) => setTimeout(resolve, 350));
-          signal.throwIfAborted();
-          job = await request("api/renders/" + job.id, { signal });
-        }
+        const job = await waitForJob(
+          "api/renders",
+          { project, profile },
+          signal,
+          onProgress,
+        );
         return { url: job.url, poster: job.poster, credits: job.credits };
       },
     };
