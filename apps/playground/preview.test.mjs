@@ -26,6 +26,14 @@ async function openStudio(t) {
   return { page, url, root };
 }
 
+async function seedDraft(page, draft) {
+  await page.addInitScript((initial) => {
+    const key = "simple-video.studio.v1";
+    if (localStorage.getItem(key) === null)
+      localStorage.setItem(key, JSON.stringify(initial));
+  }, draft);
+}
+
 test(
   "settings keep the displayed preview until the replacement frame is ready",
   { timeout: 60000 },
@@ -53,11 +61,10 @@ test(
         frames: 120,
       });
     }
-    await page.addInitScript(
-      (draft) =>
-        localStorage.setItem("simple-video.studio.v1", JSON.stringify(draft)),
-      { project: { schemaVersion: 1, name: "Wide photos", shots }, assets },
-    );
+    await seedDraft(page, {
+      project: { schemaVersion: 1, name: "Wide photos", shots },
+      assets,
+    });
 
     await page.goto(url);
     const player = page.locator(".sv-frame video[controls]");
@@ -208,16 +215,12 @@ test(
       direction: "still",
       frames: 15,
     }));
+    assert.ok(response.ok);
+    await seedDraft(page, {
+      project: { schemaVersion: 1, name: "Colors", shots },
+      assets: { [a.id]: a },
+    });
     await page.goto(url);
-    await page.evaluate(
-      (draft) =>
-        localStorage.setItem("simple-video.studio.v1", JSON.stringify(draft)),
-      {
-        project: { schemaVersion: 1, name: "Colors", shots },
-        assets: { [a.id]: a },
-      },
-    );
-    await page.reload();
     const ratio = page.getByLabel("Aspect ratio");
     assert.equal(await ratio.inputValue(), "9:16");
     await ratio.selectOption("1:1");
@@ -366,20 +369,14 @@ test(
       })
     ).json();
     const initial = { ...createShot("one", asset.id), direction: "still" };
-    await page.addInitScript(
-      (saved) => {
-        if (!localStorage.getItem("simple-video.studio.v1"))
-          localStorage.setItem("simple-video.studio.v1", JSON.stringify(saved));
+    await seedDraft(page, {
+      project: {
+        schemaVersion: 1,
+        name: "Motion",
+        shots: [initial, { ...initial, id: "two" }],
       },
-      {
-        project: {
-          schemaVersion: 1,
-          name: "Motion",
-          shots: [initial, { ...initial, id: "two" }],
-        },
-        assets: { [asset.id]: asset },
-      },
-    );
+      assets: { [asset.id]: asset },
+    });
     let activeStage = "Estimating the photo’s depth map";
     await page.route("**/api/renders", (route) =>
       route.fulfill({
