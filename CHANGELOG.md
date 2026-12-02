@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.1.0 — 2026-12-02
+
+- Published the React editor and shared project model as separate npm packages. The CLI exposes the native renderer at `@simple-post/video/renderer`.
+- Added `simple-video music` to use either playground score in a CLI composition.
+
+- Added undoable project clearing and selected-photo removal in the storyboard. Moved crop adjustment beside the shot’s framing setting.
+
+- Added live WebGL 2 shot previews with cached depth maps, scrubbing and on-device camera controls. Full cuts and exports use the native renderer.
+
+- Added touch-friendly editing panels, inline mobile preview playback, smaller photo uploads and storyboard thumbnails.
+
+- Added adjustable per-shot zoom and pan, composable with depth parallax, and live processing stages in the preview and export.
+
+- Added a portable photo project format, an embeddable React editor and a local upload, preview and MP4 export playground.
+- Added explicit agent-generated images with `init --agent-image` and key-free local rendering.
+- Added optional OpenAI narration, reusable WAV voiceovers and music mixing.
+
 ## 1.0.0 — 2026-11-22
 
 - The README, examples and agent skill use `@simple-post/video@latest` to select the current stable CLI. The skill asks agents to check the version when using an installed copy.

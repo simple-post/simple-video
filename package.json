@@ -1,72 +1,31 @@
 {
-  "name": "@simple-post/video",
-  "version": "1.0.0",
+  "name": "simple-video-workspace",
+  "private": true,
   "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
   "engines": {
     "node": ">=24"
-  },
-  "bin": {
-    "simple-video": "bin/run.js"
-  },
-  "scripts": {
-    "build": "tsc -p tsconfig.build.json",
-    "check": "tsc --noEmit",
-    "test": "npm run build && tsc && node --test dist-test/test/*.test.js",
-    "test:native-auth": "npm run build && node scripts/test-native-store.mjs",
-    "format": "prettier --write .",
-    "format:check": "prettier --check .",
-    "prepack": "npm run build",
-    "check:package": "node scripts/check-package.mjs",
-    "release:check": "npm run check && npm run format:check && npm test && npm run check:package",
-    "smoke:package": "node scripts/smoke-package.mjs"
-  },
-  "dependencies": {
-    "@huggingface/transformers": "4.3.0",
-    "commander": "15.0.0",
-    "dotenv": "18.0.5",
-    "sharp": "0.35.5",
-    "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/node": "26.6.4",
     "prettier": "3.9.9",
     "typescript": "7.0.2"
   },
-  "description": "Create depth-based parallax videos from images, for humans and AI agents.",
-  "license": "MIT",
-  "files": [
-    "bin",
-    "dist",
-    "docs",
-    "examples",
-    "skills",
-    "README.md",
-    "LICENSE",
-    "THIRD_PARTY_NOTICES.md",
-    "CHANGELOG.md"
-  ],
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/simple-post/simple-video.git"
-  },
-  "bugs": {
-    "url": "https://github.com/simple-post/simple-video/issues"
-  },
-  "homepage": "https://github.com/simple-post/simple-video#readme",
-  "publishConfig": {
-    "access": "public",
-    "registry": "https://registry.npmjs.org"
-  },
-  "author": "SimplePost contributors",
-  "keywords": [
-    "cli",
-    "video",
-    "parallax",
-    "depthflow",
-    "slideshow",
-    "ai-agents"
-  ],
-  "optionalDependencies": {
-    "@napi-rs/keyring": "2.1.2"
+  "scripts": {
+    "build": "npm run build -w @simple-post/video-core && npm run build -w @simple-post/video && npm run build -w @simple-post/video-editor && npm run build -w video-playground",
+    "dev": "npm run build && node apps/playground/server.mjs",
+    "playground": "node apps/playground/server.mjs",
+    "check": "npm run build -w @simple-post/video-core && npm run check -w @simple-post/video && npm run build -w @simple-post/video-editor && npm run check -w video-playground",
+    "test": "npm run build && npm test -w @simple-post/video && node --test apps/playground/server.test.mjs",
+    "test:native-auth": "npm run build && node scripts/test-native-store.mjs",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "check:package": "node scripts/check-package.mjs",
+    "release:check": "npm run check && npm run format:check && npm test && npm run check:package",
+    "smoke:package": "node scripts/smoke-package.mjs",
+    "test:preview": "node --test apps/playground/preview.test.mjs"
   }
 }

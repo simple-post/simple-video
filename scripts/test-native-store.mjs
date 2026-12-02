@@ -6,15 +6,15 @@ import {
   nativeStore,
   nativeLabel,
   nativeIdentity,
-} from "../dist/native-credentials.js";
+} from "../packages/cli/dist/native-credentials.js";
 import {
   saveKey,
   savedKey,
   logout,
   credentialsPath,
   migrateFile,
-} from "../dist/auth.js";
-import { saveFileKey } from "../dist/auth-file.js";
+} from "../packages/cli/dist/auth.js";
+import { saveFileKey } from "../packages/cli/dist/auth-file.js";
 
 // Opt-in integration test: touches only a fresh synthetic credential in the
 // current user's native store, and deletes that exact credential in finally.

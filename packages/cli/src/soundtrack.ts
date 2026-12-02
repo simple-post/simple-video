@@ -70,6 +70,13 @@ export const SoundtrackSchema = z
       });
   });
 export type Soundtrack = z.infer<typeof SoundtrackSchema>;
+export const musicPresets = {
+  playful: "Playful · Simple Video",
+  suspense: "Suspense · Simple Video",
+} as const;
+export function presetWav(preset: keyof typeof musicPresets) {
+  return scoreWav({ music: preset, cues: [] }, 30);
+}
 export const AUDIO_RENDER_VERSION = "recorded-score-v2-10ms-ducks-peak-limited";
 export const AudioLufsSchema = z.number().min(-30).max(-12);
 const ffmpeg = promisify(execFile);

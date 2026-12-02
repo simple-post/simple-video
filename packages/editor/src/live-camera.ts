@@ -1,0 +1,222 @@
+import { cameraMove, centerCrop, type Shot } from "@simple-post/video-core";
+
+const vertex = `#version 300 es
+out vec2 screenUV;
+void main() {
+  vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+  screenUV = vec2(p.x, 1.0 - p.y);
+  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}`;
+
+// A depth map is a height field. Trace from the closest plane toward the
+// background so a foreground silhouette wins when two surfaces overlap.
+const fragment = `#version 300 es
+precision highp float;
+uniform sampler2D photo, depthMap;
+uniform vec2 coverSpan, insideSpan, crop, pan, travel;
+uniform float zoom, relief, panelAspect;
+uniform bool contain;
+in vec2 screenUV;
+out vec4 color;
+
+vec2 insideUV(vec2 p) { return (p - 0.5) / insideSpan + 0.5; }
+bool outside(vec2 p) { return any(lessThan(p, vec2(0))) || any(greaterThan(p, vec2(1))); }
+vec2 mirrorUV(vec2 p) { return 1.0 - abs(mod(p, 2.0) - 1.0); }
+float heightAt(vec2 p) {
+  p = mirrorUV(p);
+  if (contain) {
+    p = insideUV(p);
+    if (outside(p)) return 0.0;
+  }
+  return textureLod(depthMap, p, 0.0).r;
+}
+
+void main() {
+  vec2 p = (screenUV - 0.5 + pan) / zoom + 0.5;
+  if (!contain) p = crop * (1.0 - coverSpan) + p * coverSpan;
+  if (relief > 0.0) {
+    // Linear camera travel, relief height 0.20, isometric factor 0.60,
+    // with the camera tracking the 0.30 depth plane.
+    vec2 shift = travel * vec2(1.0 / panelAspect, -1.0) * 0.10;
+    vec2 farUV = p - shift * 0.30;
+    vec2 ray = shift - (p - 0.5) * 0.08;
+    float low = 0.0, high = 1.0;
+    for (int i = 0; i <= 20; ++i) {
+      float level = 1.0 - float(i) / 20.0;
+      if (heightAt(farUV + level * ray) >= level) {
+        low = level; high = min(1.0, level + 0.05); break;
+      }
+    }
+    for (int i = 0; i < 4; ++i) {
+      float level = (low + high) * 0.5;
+      if (heightAt(farUV + level * ray) >= level) low = level; else high = level;
+    }
+    p = mirrorUV(farUV + low * ray);
+  }
+  if (contain) {
+    vec2 uv = insideUV(p);
+    if (outside(uv)) {
+      // The native parallax panel has a blurred photo behind its inset.
+      color = relief > 0.0 ? textureLod(photo, (p - 0.5) * coverSpan + 0.5, 5.0)
+                           : vec4(20.0/255.0, 24.0/255.0, 36.0/255.0, 1);
+      return;
+    }
+    p = uv;
+  }
+  color = vec4(texture(photo, p).rgb, 1);
+}`;
+
+export function liveCamera(canvas: HTMLCanvasElement) {
+  const gl = canvas.getContext("webgl2", {
+    alpha: false,
+    antialias: false,
+    depth: false,
+    stencil: false,
+  });
+  if (!gl) throw Error("WebGL 2 is unavailable");
+  const release = () => gl.getExtension("WEBGL_lose_context")?.loseContext();
+  try {
+    const program = gl.createProgram()!;
+    for (const [type, source] of [
+      [gl.VERTEX_SHADER, vertex],
+      [gl.FRAGMENT_SHADER, fragment],
+    ] as const) {
+      const shader = gl.createShader(type)!;
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      gl.attachShader(program, shader);
+      gl.deleteShader(shader);
+    }
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS))
+      throw Error("Could not start the live camera");
+    gl.useProgram(program);
+    const uniform = Object.fromEntries(
+      [
+        "photo",
+        "depthMap",
+        "coverSpan",
+        "insideSpan",
+        "crop",
+        "pan",
+        "travel",
+        "zoom",
+        "relief",
+        "panelAspect",
+        "contain",
+      ].map((name) => [name, gl.getUniformLocation(program, name)]),
+    );
+    const textures = [0, 1].map((unit) => {
+      const texture = gl.createTexture();
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texImage2D(
+        gl.TEXTURE_2D,
+        0,
+        gl.RGBA,
+        1,
+        1,
+        0,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        new Uint8Array([0, 0, 0, 255]),
+      );
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(
+        gl.TEXTURE_2D,
+        gl.TEXTURE_MIN_FILTER,
+        unit === 0 ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR,
+      );
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.uniform1i(unit === 0 ? uniform.photo : uniform.depthMap, unit);
+      return texture;
+    });
+    let imageAspect = 1;
+    return {
+      release,
+      upload(image: HTMLImageElement, unit: 0 | 1) {
+        gl.activeTexture(gl.TEXTURE0 + unit);
+        gl.bindTexture(gl.TEXTURE_2D, textures[unit]);
+        gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+        gl.texImage2D(
+          gl.TEXTURE_2D,
+          0,
+          gl.RGBA,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          image,
+        );
+        if (unit === 0) {
+          imageAspect = image.naturalWidth / image.naturalHeight;
+          gl.generateMipmap(gl.TEXTURE_2D);
+        }
+        if (gl.getError() !== gl.NO_ERROR)
+          throw Error("This device could not load the preview textures");
+      },
+      resize() {
+        const { width, height } = canvas.getBoundingClientRect();
+        if (!width || !height) return;
+        const scale = Math.min(
+          window.devicePixelRatio || 1,
+          2,
+          1600 / Math.max(width, height),
+          Math.sqrt(1_200_000 / (width * height)),
+        );
+        const w = Math.max(1, Math.round(width * scale)),
+          h = Math.max(1, Math.round(height * scale));
+        if (canvas.width !== w || canvas.height !== h) {
+          canvas.width = w;
+          canvas.height = h;
+          gl.viewport(0, 0, w, h);
+        }
+      },
+      draw(shot: Shot, frame: number, hasDepth: boolean) {
+        const aspect = canvas.width / canvas.height;
+        const t = frame / Math.max(1, shot.frames - 1);
+        const move = cameraMove(shot);
+        const zoom = move?.zoom ?? 0,
+          x = move?.panX ?? 0,
+          y = move?.panY ?? 0;
+        const active = hasDepth && shot.direction !== "still";
+        const contain = shot.fit === "contain";
+        const crop = shot.cropPosition ?? centerCrop;
+        const inset = active ? 0.72 : 1;
+        const sign =
+          shot.direction === "left" || shot.direction === "diagonal-back"
+            ? -1
+            : 1;
+        const travel = sign * shot.intensity * ((2 * frame) / shot.frames - 1);
+        gl.uniform2f(
+          uniform.coverSpan,
+          Math.min(1, aspect / imageAspect),
+          Math.min(1, imageAspect / aspect),
+        );
+        gl.uniform2f(
+          uniform.insideSpan,
+          inset * Math.min(1, imageAspect / aspect),
+          inset * Math.min(1, aspect / imageAspect),
+        );
+        gl.uniform2f(uniform.crop, crop.x, crop.y);
+        gl.uniform2f(uniform.pan, (t - 0.5) * x, (t - 0.5) * y);
+        gl.uniform1f(
+          uniform.zoom,
+          (1 + Math.max(Math.abs(x), Math.abs(y))) *
+            (1 + Math.abs(zoom) * (zoom < 0 ? 1 - t : t)),
+        );
+        gl.uniform2f(
+          uniform.travel,
+          travel,
+          shot.direction.startsWith("diagonal") ? travel : 0,
+        );
+        gl.uniform1f(uniform.relief, active ? 1 : 0);
+        gl.uniform1f(uniform.panelAspect, contain ? aspect : imageAspect);
+        gl.uniform1i(uniform.contain, contain ? 1 : 0);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      },
+    };
+  } catch (error) {
+    release();
+    throw error;
+  }
+}

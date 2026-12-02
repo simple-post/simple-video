@@ -1,0 +1,74 @@
+{
+  "name": "@simple-post/video",
+  "version": "1.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "bin": {
+    "simple-video": "bin/run.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && node ../../scripts/cli-assets.mjs",
+    "prepack": "npm run build",
+    "check": "tsc --noEmit",
+    "test": "tsc && node --test dist-test/test/*.test.js"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "4.3.0",
+    "commander": "15.0.0",
+    "dotenv": "18.0.5",
+    "sharp": "0.35.5",
+    "zod": "4.6.7",
+    "@simple-post/video-core": "1.1.0",
+    "ws": "^8.18.3",
+    "@types/ws": "^8.18.1"
+  },
+  "description": "Create depth-based parallax videos from images, for humans and AI agents.",
+  "license": "MIT",
+  "files": [
+    "bin",
+    "dist",
+    "docs",
+    "examples",
+    "skills",
+    "README.md",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
+    "CHANGELOG.md"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/simple-post/simple-video.git"
+  },
+  "bugs": {
+    "url": "https://github.com/simple-post/simple-video/issues"
+  },
+  "homepage": "https://github.com/simple-post/simple-video#readme",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org"
+  },
+  "author": "SimplePost contributors",
+  "keywords": [
+    "cli",
+    "video",
+    "parallax",
+    "depthflow",
+    "slideshow",
+    "ai-agents"
+  ],
+  "optionalDependencies": {
+    "@napi-rs/keyring": "2.1.2"
+  },
+  "exports": {
+    "./renderer": {
+      "types": "./dist/composition.d.ts",
+      "import": "./dist/composition.js"
+    },
+    "./narration": {
+      "types": "./dist/narration.d.ts",
+      "import": "./dist/narration.js"
+    }
+  }
+}

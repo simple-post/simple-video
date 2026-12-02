@@ -14,6 +14,7 @@ import {
   cliCommand,
 } from "./io.js";
 import { depthMap, type DepthEstimator } from "./depth.js";
+import { cameraFilter, cameraStage } from "./camera.js";
 import { depthPanel } from "./parallax.js";
 
 export const DEPTHFLOW_VERSION = "depthflow-0.9.1-edge-thicken5-linear-v1";
@@ -69,6 +70,7 @@ export async function renderDepthflowScene(
   overlay: string,
   output: string,
   estimateDepth?: DepthEstimator,
+  stage?: (message: string) => void,
 ) {
   const binary = depthflowRuntime();
   await access(binary).catch(() => {
@@ -90,7 +92,7 @@ export async function renderDepthflowScene(
     panelHeight = scene.layout === "split" ? height / 2 : height;
   for (const [index, image] of contents.entries()) {
     const map = await thickenDepth(
-      await depthMap(image, resolve(root, "depth"), estimateDepth),
+      await depthMap(image, resolve(root, "depth"), estimateDepth, stage),
     );
     let photo = image,
       depth = map;
@@ -185,6 +187,7 @@ export async function renderDepthflowScene(
         "-o",
         video,
       );
+      stage?.("Rendering parallax frames from the depth map");
       await command(binary, args, 180000, renderEnv);
       await writeJson(resolve(dir, "render.json"), {
         signature,
@@ -199,6 +202,8 @@ export async function renderDepthflowScene(
         depthHeight: 0.2,
         paidRequests: 0,
       });
+    } else {
+      stage?.("Reusing saved parallax frames");
     }
     panels.push(video);
   }
@@ -212,9 +217,14 @@ export async function renderDepthflowScene(
     "-i",
     overlay,
   ];
+  // Reframe the existing camera clip without recomputing its depth or motion.
+  const cropOffset =
+    scene.cropPosition && spec.video.parallaxFit !== "contain"
+      ? `:(iw-ow)*${scene.cropPosition.x}:(ih-oh)*${scene.cropPosition.y}`
+      : "";
   const filters = panels.map(
     (_, i) =>
-      `[${i}:v]scale=${width}:${panelHeight}:force_original_aspect_ratio=increase,crop=${width}:${panelHeight},setsar=1[p${i}]`,
+      `[${i}:v]scale=${width}:${panelHeight}:force_original_aspect_ratio=increase,crop=${width}:${panelHeight}${cropOffset},setsar=1[p${i}]`,
   );
   if (panels.length === 2) filters.push("[p0][p1]vstack=inputs=2[base]");
   else filters.push("[p0]null[base]");
@@ -225,6 +235,21 @@ export async function renderDepthflowScene(
       `[base]zoompan=z='1+${z.factor - 1}*max(0,1-on/${fps * z.duration})':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s=${width}x${height}:fps=${fps}[intro]`,
     );
     base = "intro";
+  }
+  if (scene.camera) {
+    stage?.(cameraStage(scene.camera));
+    const movement = cameraFilter(
+      scene.camera,
+      width,
+      height,
+      fps,
+      Math.round(scene.duration * fps),
+      1,
+    );
+    filters.push(`[${base}]${movement}[camera]`);
+    base = "camera";
+  } else {
+    stage?.("Composing the parallax shot");
   }
   filters.push(
     `[${base}][${panels.length}:v]overlay=0:0:shortest=1,format=yuv420p[v]`,

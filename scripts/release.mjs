@@ -48,12 +48,31 @@ if (
 ) {
   try {
     const pkg = JSON.parse(
-      readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+      readFileSync(
+        new URL("../packages/cli/package.json", import.meta.url),
+        "utf8",
+      ),
     );
     const metadata = releaseMetadata(
       process.argv[2] ?? process.env.GITHUB_REF_NAME ?? "",
       pkg,
     );
+    for (const workspace of ["core", "editor"]) {
+      const library = JSON.parse(
+        readFileSync(
+          new URL(`../packages/${workspace}/package.json`, import.meta.url),
+          "utf8",
+        ),
+      );
+      releaseMetadata(metadata.tag, library);
+      if (
+        workspace === "editor" &&
+        library.dependencies["@simple-post/video-core"] !== metadata.version
+      )
+        throw Error("Pin editor and core to the same release version.");
+    }
+    if (pkg.dependencies["@simple-post/video-core"] !== metadata.version)
+      throw Error("Pin CLI and core to the same release version.");
     console.log(JSON.stringify(metadata));
     if (process.env.GITHUB_OUTPUT) {
       appendFileSync(

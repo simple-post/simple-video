@@ -21,7 +21,8 @@ export async function verifyPublished(name, version, integrity, options = {}) {
       if (
         pkg.name !== name ||
         pkg.version !== version ||
-        pkg.bin?.["simple-video"] !== "bin/run.js"
+        (name === "@simple-post/video" &&
+          pkg.bin?.["simple-video"] !== "bin/run.js")
       )
         throw Error(
           "Published package name, version or CLI entry does not match the release",

@@ -34,6 +34,10 @@ Human-mode errors show a short `Error: ...` message instead of a JSON envelope. 
 
 `simple-video skill --print` streams the bundled Markdown directly to stdout, like help. Use `skill --output DIRECTORY` to copy it into a new skill folder.
 
+Use `init --agent-image PATH` once per externally generated still. The agent can generate every input on its own and then use `create` without OpenAI credentials. The optional CLI image generator uses `init --prompt` and `create --execute`. The independent `narrate` command previews a speech request and generates a WAV when given `--execute`. The `compose` command renders the project format shared with the React editor. See [editor and narration commands](editor.md).
+
+For cuts with editor settings, run `schema --editor --json`, edit the JSON and render with `compose cut.json --output cut.mp4`. Add `--preview` for a smaller full-cut MP4. Use `music playful --output music.wav` or `music suspense --output music.wav` for the playground scores. Both commands also support `--json --no-input`.
+
 ## Setup approval
 
 ```sh

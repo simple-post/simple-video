@@ -8,3 +8,10 @@ dist-test/
 *.tgz
 .DS_Store
 coverage/
+/packages/cli/skills/
+/packages/cli/docs/
+/packages/cli/examples/
+/packages/cli/README.md
+/packages/cli/LICENSE
+/packages/cli/THIRD_PARTY_NOTICES.md
+/packages/cli/CHANGELOG.md

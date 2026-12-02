@@ -1,3 +1,5 @@
+import { cameraFilter, cameraStage } from "./camera.js";
+import { mixTracks } from "./tracks.js";
 import sharp from "sharp";
 import { resolve } from "node:path";
 import { mkdir, readFile } from "node:fs/promises";
@@ -5,7 +7,7 @@ import type { Scene, Spec } from "./spec.js";
 import { applySoundtrack, masterAudio } from "./soundtrack.js";
 import { depthMap, DEPTH_VERSION, type DepthEstimator } from "./depth.js";
 import { renderDepthflowScene, DEPTHFLOW_VERSION } from "./depthflow.js";
-import { depthPanel, encodeParallax } from "./parallax.js";
+import { coverImage, depthPanel, encodeParallax } from "./parallax.js";
 import {
   atomic,
   command,
@@ -16,7 +18,7 @@ import {
   writeJson,
 } from "./io.js";
 
-export const RENDER_VERSION = "depth-parallax-v4-depthflow";
+export const RENDER_VERSION = "depth-parallax-v5-editor";
 export type MediaReport = {
   duration: number;
   width: number;
@@ -56,7 +58,7 @@ export async function captionOverlay(
   height: number,
 ): Promise<Buffer> {
   const unit = width / 1080;
-  if (scene.captionStyle === "classic-count" || !scene.caption) {
+  if (scene.captionStyle === "classic-count" || !scene.caption.trim()) {
     const label = scene.caption
       ? `<text x="${width / 2}" y="${height / 2 + 23 * unit}" text-anchor="middle" font-family="Oswald, Arial, sans-serif" font-size="${78 * unit}" font-weight="bold" fill="white" stroke="#151515" stroke-width="${4 * unit}" paint-order="stroke">${escape(scene.caption)}</text>`
       : "";
@@ -73,14 +75,61 @@ export async function captionOverlay(
     const svg = `<svg width="${width}" height="${height}">${lines.map((line, i) => `<text x="${width / 2}" y="${(150 + i * 76) * unit}" text-anchor="middle" font-family="Arial, Liberation Sans, sans-serif" font-size="${64 * unit}" font-weight="bold" fill="white" stroke="#111" stroke-width="${5 * unit}" stroke-linejoin="round" paint-order="stroke">${escape(line)}</text>`).join("")}</svg>`;
     return sharp(Buffer.from(svg)).png().toBuffer();
   }
+  if (scene.captionPosition) {
+    // Shape and wrap the complete caption before anchoring it inside the frame.
+    const inset = Math.round(width * 0.06);
+    const verticalInset = Math.round(height * 0.12);
+    const padding = Math.max(1, Math.round(width * 0.025));
+    const { data: label, info } = await sharp({
+      text: {
+        text: `<span foreground="white">${escape(scene.caption.trim())}</span>`,
+        font: `sans-serif bold ${Math.max(1, Math.round((65 * Math.min(width, height)) / 1080))}`,
+        width: width - 2 * inset,
+        wrap: "word-char",
+        align: "center",
+        rgba: true,
+      },
+    })
+      .resize({
+        height: height - 2 * (verticalInset + padding),
+        fit: "inside",
+        withoutEnlargement: true,
+      })
+      .png()
+      .toBuffer({ resolveWithObject: true });
+    const bandHeight = info.height + 2 * padding;
+    const top =
+      scene.captionPosition === "top"
+        ? verticalInset
+        : height - verticalInset - bandHeight;
+    return sharp({
+      create: { width, height, channels: 4, background: "#00000000" },
+    })
+      .composite([
+        {
+          input: {
+            create: {
+              width,
+              height: bandHeight,
+              channels: 4,
+              background: "#00000099",
+            },
+          },
+          top,
+          left: 0,
+        },
+        {
+          input: label,
+          top: top + padding,
+          left: Math.floor((width - info.width) / 2),
+        },
+      ])
+      .png()
+      .toBuffer();
+  }
   const split = scene.layout === "split";
   const lines = wrap(scene.caption, 28);
-  const y =
-    scene.captionPosition === "top"
-      ? 310 * unit
-      : split
-        ? height / 2 + 22 * unit
-        : height - 330 * unit;
+  const y = split ? height / 2 + 22 * unit : height - 330 * unit;
   const text = (
     value: string,
     yy: number,
@@ -98,6 +147,7 @@ export async function renderScene(
   spec: Spec,
   root: string,
   estimateDepth?: DepthEstimator,
+  stage?: (message: string) => void,
 ): Promise<string> {
   await mkdir(root, { recursive: true });
   const contents = await Promise.all(
@@ -132,8 +182,10 @@ export async function renderScene(
   const output = resolve(root, `${signature}.mp4`);
   const receipt = `${output}.json`;
   const cached = await readJson<{ sha256: string }>(receipt).catch(() => null);
-  if (cached && (await fileHash(output).catch(() => "")) === cached.sha256)
+  if (cached && (await fileHash(output).catch(() => "")) === cached.sha256) {
+    stage?.("Reusing rendered shot");
     return output;
+  }
   const { width, height, fps } = spec.video;
   const frames = Math.round(scene.duration * fps);
   if (Math.abs(frames / fps - scene.duration) > 0.00001)
@@ -152,6 +204,7 @@ export async function renderScene(
       textFile,
       output,
       estimateDepth,
+      stage,
     );
     await writeJson(receipt, {
       signature,
@@ -169,6 +222,7 @@ export async function renderScene(
         content,
         resolve(root, "depth"),
         estimateDepth,
+        stage,
       );
       panels.push(
         await depthPanel(
@@ -177,10 +231,12 @@ export async function renderScene(
           width,
           scene.layout === "split" ? height / 2 : height,
           spec.video.parallaxFit,
+          scene.cropPosition,
         ),
       );
     }
     const temporary = `${output}.tmp.mp4`;
+    stage?.("Rendering parallax frames");
     await encodeParallax(panels, motionVideo, frames, textFile, temporary, {
       direction: scene.panDirection,
       zoomIntro: scene.zoomIntro,
@@ -195,36 +251,62 @@ export async function renderScene(
     });
     return output;
   }
+  stage?.(scene.camera ? cameraStage(scene.camera) : "Rendering photo");
+  // Keep source detail when the virtual camera crops into a large photo.
+  const baseWidth = scene.camera ? width * 2 : width;
+  const baseHeight = scene.camera ? height * 2 : height;
   let base: Buffer;
   if (scene.layout === "split") {
     const halves = await Promise.all(
       contents.map((b) =>
         sharp(b)
-          .resize(width, height / 2, { fit: "cover" })
+          .resize(baseWidth, baseHeight / 2, { fit: "cover" })
           .png()
           .toBuffer(),
       ),
     );
     base = await sharp({
-      create: { width, height, channels: 3, background: "#101010" },
+      create: {
+        width: baseWidth,
+        height: baseHeight,
+        channels: 3,
+        background: "#101010",
+      },
     })
       .composite(
-        halves.map((input, i) => ({ input, top: (i * height) / 2, left: 0 })),
+        halves.map((input, i) => ({
+          input,
+          top: (i * baseHeight) / 2,
+          left: 0,
+        })),
       )
       .png()
       .toBuffer();
-  } else
-    base = await sharp(contents[0]!)
-      .resize(width, height, { fit: "cover" })
-      .png()
-      .toBuffer();
+  } else {
+    const image =
+      spec.video.parallaxFit === "contain"
+        ? sharp(contents[0]!).resize(baseWidth, baseHeight, {
+            fit: "contain",
+            background: "#141824",
+          })
+        : await coverImage(
+            contents[0]!,
+            baseWidth,
+            baseHeight,
+            scene.cropPosition,
+          );
+    base = await image.png().toBuffer();
+  }
   const baseFile = resolve(root, `${signature}-base.png`);
   await atomic(baseFile, base);
   const zoom =
     spec.video.motion === "zoom"
       ? `1+0.055*on/${Math.max(1, frames - 1)}`
       : "1";
-  const filter = `[0:v]scale=${width * 2}:${height * 2},zoompan=z='${zoom}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=${frames}:s=${width}x${height}:fps=${fps},setsar=1[bg];[bg][1:v]overlay=0:0:shortest=1,format=yuv420p[v]`;
+  const movement = scene.camera
+    ? cameraFilter(scene.camera, width, height, fps, frames, frames)
+    : `scale=${width * 2}:${height * 2},zoompan=z='${zoom}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=${frames}:s=${width}x${height}:fps=${fps},setsar=1`;
+  const filter = `[0:v]${movement}[bg];[bg][1:v]overlay=0:0:shortest=1,format=yuv420p[v]`;
   const temporary = `${output}.tmp.mp4`;
   await command("ffmpeg", [
     "-hide_banner",
@@ -323,6 +405,10 @@ export async function assemble(
   const { rename } = await import("node:fs/promises");
   await rename(temp, out);
   await applySoundtrack(out, duration, spec.soundtrack);
+  if (spec.voiceover)
+    await mixTracks(out, duration, [
+      { ...spec.voiceover, startSeconds: 0, voice: true },
+    ]);
   return masterAudio(out, spec.audioLufs);
 }
 export async function validateMedia(

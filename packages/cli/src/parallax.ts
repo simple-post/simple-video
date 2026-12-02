@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import sharp from "sharp";
+import type { CropPosition } from "@simple-post/video-core";
 import type { Spec } from "./spec.js";
 
 export type DepthPanel = {
@@ -9,12 +10,37 @@ export type DepthPanel = {
   depth: Buffer;
 };
 
+// Crop in source pixels before scaling so panoramic stills never need an
+// oversized intermediate bitmap. Position measures the available overflow.
+export async function coverImage(
+  input: Buffer,
+  width: number,
+  height: number,
+  position?: CropPosition,
+) {
+  const image = sharp(input);
+  if (!position) return image.resize(width, height, { fit: "cover" });
+  const source = await image.metadata();
+  const scale = Math.max(width / source.width, height / source.height);
+  const w = Math.max(1, Math.round(width / scale));
+  const h = Math.max(1, Math.round(height / scale));
+  return image
+    .extract({
+      left: Math.round((source.width - w) * position.x),
+      top: Math.round((source.height - h) * position.y),
+      width: w,
+      height: h,
+    })
+    .resize(width, height, { fit: "fill" });
+}
+
 export async function depthPanel(
   image: Buffer,
   depth: Buffer,
   width: number,
   height: number,
   fit: "cover" | "contain" = "cover",
+  position?: CropPosition,
 ): Promise<DepthPanel> {
   if (fit === "contain") {
     // Keep the complete photograph inside the maximum camera overscan/pan.
@@ -52,14 +78,12 @@ export async function depthPanel(
     return { width, height, rgb, depth: paddedDepth };
   }
   const [rgb, map] = await Promise.all([
-    sharp(image)
-      .resize(width, height, { fit: "cover" })
+    (await coverImage(image, width, height, position))
       .removeAlpha()
       .toColourspace("srgb")
       .raw()
       .toBuffer(),
-    sharp(depth)
-      .resize(width, height, { fit: "cover" })
+    (await coverImage(depth, width, height, position))
       .greyscale()
       .blur(0.6)
       .raw()

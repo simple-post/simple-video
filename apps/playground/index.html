@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Simple Video Studio</title>
+    <style>
+      body {
+        margin: 0;
+        background: #0a0a0a;
+      }
+      .studio-shell {
+        min-height: 100svh;
+        background: var(--_sv-bg);
+        color: var(--_sv-text);
+      }
+      .studio-appearance {
+        max-width: 1480px;
+        box-sizing: border-box;
+        margin: auto;
+        padding: 0.8rem clamp(1rem, 3.4vw, 3rem) 1.4rem;
+        border-top: 1px solid var(--_sv-border);
+        color: var(--_sv-muted);
+        font: 0.72rem/1.5 var(--_sv-mono);
+      }
+      .studio-appearance label {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 0.6rem;
+      }
+      .studio-appearance select {
+        color: var(--_sv-text);
+        background: var(--_sv-panel);
+        border: 1px solid var(--_sv-border);
+        border-radius: 6px;
+        padding: 0.3rem 0.5rem;
+        font: inherit;
+      }
+      @media (pointer: coarse) {
+        .studio-appearance select {
+          min-height: 44px;
+          font-size: 16px;
+        }
+      }
+      .studio-appearance select:focus-visible {
+        outline: 2px solid var(--_sv-accent);
+        outline-offset: 3px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -1,0 +1,881 @@
+"use client";
+import { useEffect, useId, useRef, useState } from "react";
+import {
+  Clapperboard,
+  Download,
+  FileVideo,
+  ImagePlus,
+  Mic,
+  Music2,
+  Pencil,
+  Plus,
+  SlidersHorizontal,
+  Trash2,
+  Undo2,
+  Upload,
+} from "lucide-react";
+import {
+  createEmptyProject,
+  createShot,
+  aspectRatios,
+  defaultAspectRatio,
+  type AspectRatio,
+  FPS,
+  MAX_SHOTS,
+  voices,
+  type VideoProject,
+  type Shot,
+  type Track,
+  type Profile,
+  type Speech,
+} from "@simple-post/video-core";
+
+import { EditorPreview } from "./EditorPreview.js";
+import { ShotInspector } from "./ShotInspector.js";
+export type EditorAsset = {
+  id: string;
+  name: string;
+  url: string;
+  thumbnailUrl?: string;
+};
+export type VideoResult = { url: string; poster?: string; credits?: string[] };
+export interface VideoHost {
+  render(
+    project: VideoProject,
+    profile: Profile,
+    signal: AbortSignal,
+    onProgress: (message: string) => void,
+  ): Promise<VideoResult>;
+  /** URL of the grayscale depth image, aligned to the full photo, white nearest. */
+  prepareDepth?(
+    assetId: string,
+    signal: AbortSignal,
+    onProgress: (message: string) => void,
+  ): Promise<string>;
+  upload?(file: File): Promise<EditorAsset>;
+  narrate?(input: Speech): Promise<EditorAsset>;
+}
+const defaultProjectName = createEmptyProject().name;
+type DraftHistoryEntry = {
+  project: VideoProject;
+  selected?: string;
+  narration?: { script: string; voice: Speech["voice"] };
+};
+export type EditorTheme = "simple-post" | "simple-photo";
+export interface VideoEditorProps {
+  theme?: EditorTheme;
+  musicLibrary?: readonly EditorAsset[];
+  value: VideoProject;
+  assets: Readonly<Record<string, EditorAsset>>;
+  onChange: (project: VideoProject) => void;
+  host: VideoHost;
+  onExport?: (video: VideoResult, project: VideoProject) => void;
+}
+export function VideoPlayer({
+  video,
+  poster,
+  autoPlay = false,
+  muted = false,
+}: {
+  video?: VideoResult;
+  poster?: string;
+  autoPlay?: boolean;
+  muted?: boolean;
+}) {
+  return video ? (
+    <video
+      key={video.url}
+      playsInline
+      controls
+      muted={muted}
+      autoPlay={autoPlay}
+      poster={video.poster ?? poster}
+      src={video.url}
+      aria-label="Video preview"
+    />
+  ) : poster ? (
+    <img src={poster} alt="Selected photo" />
+  ) : null;
+}
+export function VideoEditor({
+  value,
+  assets,
+  onChange,
+  host,
+  onExport,
+  musicLibrary = [],
+  theme = "simple-post",
+}: VideoEditorProps) {
+  const nameId = useId();
+  const panelId = useId();
+  const [mobilePanel, setMobilePanel] = useState<
+    "storyboard" | "shot" | "audio"
+  >("storyboard");
+  const layout = useRef<HTMLElement>(null);
+  const timeline = useRef<HTMLDivElement>(null);
+  const [importStatus, setImportStatus] = useState("");
+  const [selected, select] = useState<string>();
+  const [mode, setMode] = useState<"photo" | "cut" | "crop">("photo");
+  const [finished, setFinished] = useState<{
+    key: string;
+    video: VideoResult;
+  }>();
+  const [activity, setActivity] = useState("");
+  const [uploading, setUploading] = useState(false);
+  const [rendering, setRendering] = useState(false);
+  const [error, setError] = useState("");
+  const [script, setScript] = useState("");
+  const [voice, setVoice] = useState<Speech["voice"]>("marin");
+  const [history, setHistory] = useState<DraftHistoryEntry[]>([]);
+  const latest = useRef(value);
+  latest.current = value;
+  const job = useRef<AbortController | null>(null);
+  const photoInput = useRef<HTMLInputElement>(null);
+  const drag = useRef<string | null>(null);
+  const shot = value.shots.find((s) => s.id === selected) ?? value.shots[0];
+  const index = value.shots.findIndex((s) => s.id === shot?.id);
+  const panel = mobilePanel === "shot" && !shot ? "storyboard" : mobilePanel;
+  useEffect(() => {
+    const strip = timeline.current;
+    const selectedButton = strip?.children[index];
+    if (!strip?.clientWidth || !selectedButton) return;
+    const viewport = strip.getBoundingClientRect();
+    const item = selectedButton.getBoundingClientRect();
+    if (item.left < viewport.left)
+      strip.scrollLeft += item.left - viewport.left - 3;
+    else if (item.right > viewport.right)
+      strip.scrollLeft += item.right - viewport.right + 3;
+  }, [shot?.id, index, panel]);
+  const key = JSON.stringify(value);
+  const ratio = value.aspectRatio ?? defaultAspectRatio;
+  const canClear = !!(
+    shot ||
+    value.music ||
+    value.voiceover ||
+    value.name !== defaultProjectName ||
+    ratio !== defaultAspectRatio ||
+    script ||
+    voice !== "marin"
+  );
+  const canCrop = shot?.fit === "cover" && !!assets[shot.assetId]?.url;
+  const editingCrop = mode === "crop" && canCrop;
+  const previewProject: VideoProject | undefined = !shot
+    ? undefined
+    : mode === "cut"
+      ? value
+      : {
+          schemaVersion: 1,
+          name: "Shot preview",
+          aspectRatio: value.aspectRatio,
+          shots: [shot],
+        };
+  // Starting another shot or cut gets its own media and playhead. Edits to
+  // the current shots keep the preview mounted while their replacement loads.
+  const previewSubject = JSON.stringify([
+    mode === "cut" ? "cut" : "photo",
+    previewProject?.shots.map((s) => [s.id, s.assetId]),
+  ]);
+  const firstPreviewShot = previewProject?.shots[0];
+  const exported = finished?.key === key ? finished.video : undefined;
+  useEffect(
+    () => () => {
+      job.current?.abort();
+    },
+    [],
+  );
+  const change = (
+    next: VideoProject,
+    narration?: DraftHistoryEntry["narration"],
+  ) => {
+    const previous = { project: latest.current, selected: shot?.id, narration };
+    setHistory((h) => [...h.slice(-19), previous]);
+    latest.current = next;
+    onChange(next);
+    setError("");
+  };
+  function patch(changes: Partial<Shot>) {
+    if (mode === "crop" && changes.fit === "contain") setMode("photo");
+    change({
+      ...value,
+      shots: value.shots.map((s) =>
+        s.id === shot?.id ? { ...s, ...changes } : s,
+      ),
+    });
+  }
+  function removePhoto() {
+    if (!shot) return;
+    const shots = value.shots.filter((candidate) => candidate.id !== shot.id);
+    change({ ...value, shots });
+    select(shots[Math.min(index, shots.length - 1)]?.id);
+    if (!shots.length || editingCrop) setMode("photo");
+    if (!shots.length) setMobilePanel("storyboard");
+  }
+  function clearProject() {
+    job.current?.abort();
+    job.current = null;
+    setRendering(false);
+    setActivity("");
+    change(createEmptyProject(), { script, voice });
+    select(undefined);
+    setMode("photo");
+    setMobilePanel("storyboard");
+    setScript("");
+    setVoice("marin");
+  }
+  function move(id: string, dest: number) {
+    const from = value.shots.findIndex((s) => s.id === id);
+    if (from < 0 || dest < 0 || dest >= value.shots.length || from === dest)
+      return;
+    const shots = value.shots.slice();
+    shots.splice(dest, 0, shots.splice(from, 1)[0]!);
+    change({ ...value, shots });
+    select(id);
+  }
+  async function addPhotos(files: FileList | File[]) {
+    if (!host.upload || !files.length) return;
+    if (files.length + latest.current.shots.length > MAX_SHOTS) {
+      setError("A cut can contain up to 12 photos.");
+      return;
+    }
+    setUploading(true);
+    setError("");
+    try {
+      const added: Shot[] = [];
+      const failed: string[] = [];
+      for (const [index, file] of Array.from(files).entries()) {
+        setImportStatus(`Importing photo ${index + 1} of ${files.length}`);
+        try {
+          const a = await host.upload(file);
+          // getRandomValues is also available on local-network HTTP origins.
+          const id = Array.from(
+            crypto.getRandomValues(new Uint8Array(16)),
+            (byte) => byte.toString(16).padStart(2, "0"),
+          ).join("");
+          added.push(createShot(id, a.id));
+        } catch (e) {
+          failed.push(`${file.name} — ${(e as Error).message}`);
+        }
+      }
+      if (!added.length) throw Error(failed.join(" · "));
+      const p = latest.current;
+      if (p.shots.length + added.length > MAX_SHOTS)
+        throw Error("A cut can contain up to 12 photos.");
+      change({ ...p, shots: [...p.shots, ...added] });
+      select(added[0]!.id);
+      setMode("photo");
+      setMobilePanel("storyboard");
+      if (failed.length) setError(failed.join(" · "));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setImportStatus("");
+      setUploading(false);
+    }
+  }
+  function addTrack(
+    kind: "music" | "voiceover",
+    asset: EditorAsset,
+    credit?: string,
+  ) {
+    change({
+      ...latest.current,
+      [kind]: {
+        assetId: asset.id,
+        startSeconds: 0,
+        gainDb: kind === "music" ? -10 : 0,
+        credit,
+      },
+    });
+  }
+  async function audioFile(kind: "music" | "voiceover", file: File) {
+    if (!host.upload) return;
+    setUploading(true);
+    try {
+      addTrack(
+        kind,
+        await host.upload(file),
+        kind === "music" ? file.name : undefined,
+      );
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setUploading(false);
+    }
+  }
+  async function speak() {
+    if (!host.narrate) return;
+    setUploading(true);
+    setError("");
+    try {
+      addTrack(
+        "voiceover",
+        await host.narrate({ text: script, voice }),
+        "AI-generated narration (OpenAI)",
+      );
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setUploading(false);
+    }
+  }
+  async function exportVideo() {
+    if (job.current) return;
+    const controller = new AbortController();
+    job.current = controller;
+    setRendering(true);
+    setError("");
+    setActivity("Preparing export");
+    try {
+      const video = await host.render(
+        value,
+        "export",
+        controller.signal,
+        (message) => {
+          if (!controller.signal.aborted) setActivity(message);
+        },
+      );
+      if (!controller.signal.aborted) {
+        setFinished({ key, video });
+        if (JSON.stringify(latest.current) === key) onExport?.(video, value);
+      }
+    } catch (e) {
+      if (!controller.signal.aborted) setError((e as Error).message);
+    } finally {
+      if (job.current === controller) {
+        job.current = null;
+        setRendering(false);
+        setActivity("");
+      }
+    }
+  }
+  function trackControls(kind: "music" | "voiceover", title: string) {
+    const track = value[kind];
+    const update = (patch: Partial<Track>) =>
+      track && change({ ...value, [kind]: { ...track, ...patch } });
+    return (
+      <section className="sv-inspect">
+        <h3>
+          {kind === "music" ? (
+            <Music2 aria-hidden="true" />
+          ) : (
+            <Mic aria-hidden="true" />
+          )}
+          {title}
+        </h3>
+        {kind === "music" && musicLibrary.length > 0 && (
+          <label>
+            Music library
+            <select
+              aria-label="Music library"
+              value={
+                musicLibrary.some((a) => a.id === track?.assetId)
+                  ? track?.assetId
+                  : ""
+              }
+              onChange={(e) => {
+                const asset = musicLibrary.find((a) => a.id === e.target.value);
+                if (asset) addTrack("music", asset, asset.name);
+                else change({ ...value, music: undefined });
+              }}
+            >
+              <option value="">
+                {track && !musicLibrary.some((a) => a.id === track.assetId)
+                  ? "Uploaded music"
+                  : "No library track"}
+              </option>
+              {musicLibrary.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {track ? (
+          <>
+            <div className="sv-row">
+              <strong>{assets[track.assetId]?.name ?? title}</strong>
+              <button onClick={() => change({ ...value, [kind]: undefined })}>
+                Remove
+              </button>
+            </div>
+            <audio
+              controls
+              preload="metadata"
+              src={assets[track.assetId]?.url}
+              aria-label={title + " source"}
+            />
+            <label>
+              Volume <span>{track.gainDb} dB</span>
+              <input
+                type="range"
+                min="-60"
+                max="0"
+                value={track.gainDb}
+                onChange={(e) => update({ gainDb: Number(e.target.value) })}
+              />
+            </label>
+            <label>
+              Start in source (s)
+              <input
+                type="number"
+                step="0.1"
+                min="0"
+                max="86400"
+                value={track.startSeconds}
+                onChange={(e) =>
+                  update({
+                    startSeconds: Math.max(
+                      0,
+                      Math.min(86400, Number(e.target.value)),
+                    ),
+                  })
+                }
+              />
+            </label>
+            {kind === "music" && (
+              <label>
+                Music credit
+                <input
+                  value={track.credit ?? ""}
+                  maxLength={300}
+                  onChange={(e) => update({ credit: e.target.value })}
+                />
+              </label>
+            )}
+          </>
+        ) : null}
+        {host.upload && (
+          <label className="sv-file">
+            <Upload aria-hidden="true" />
+            {track ? "Replace audio" : "Choose audio file"}
+            <input
+              aria-label={"Upload " + title.toLowerCase()}
+              type="file"
+              accept="audio/*"
+              disabled={uploading}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (f) void audioFile(kind, f);
+              }}
+            />
+          </label>
+        )}
+      </section>
+    );
+  }
+  return (
+    <div className="sv-editor" data-sv-theme={theme}>
+      <header className="sv-top">
+        <div className="sv-brand">
+          <span className="sv-mark">
+            <Clapperboard aria-hidden="true" />
+          </span>
+          <span className="sv-brand-name">Simple Video</span>
+        </div>
+        <div className="sv-name">
+          <label htmlFor={nameId}>Project</label>
+          <div>
+            <input
+              className="sv-title"
+              id={nameId}
+              aria-label="Project name"
+              maxLength={150}
+              value={value.name}
+              onChange={(e) => change({ ...value, name: e.target.value })}
+              onBlur={() => {
+                if (!value.name.trim())
+                  change({ ...value, name: defaultProjectName });
+              }}
+            />
+            <Pencil aria-hidden="true" />
+          </div>
+        </div>
+        <div className="sv-actions">
+          <button
+            disabled={!history.length}
+            onClick={() => {
+              const previous = history.at(-1)!;
+              setHistory((h) => h.slice(0, -1));
+              latest.current = previous.project;
+              onChange(previous.project);
+              select(previous.selected);
+              if (previous.narration) {
+                setScript(previous.narration.script);
+                setVoice(previous.narration.voice);
+              }
+              setError("");
+            }}
+          >
+            <Undo2 aria-hidden="true" />
+            <span>Undo</span>
+          </button>
+          <button
+            className="sv-primary"
+            disabled={!shot || rendering || uploading || !value.name.trim()}
+            onClick={() => void exportVideo()}
+          >
+            <FileVideo aria-hidden="true" />
+            {rendering ? "Exporting…" : "Export MP4"}
+          </button>
+          {exported && (
+            <a href={exported.url} download={(value.name || "video") + ".mp4"}>
+              <Download aria-hidden="true" />
+              Download MP4
+            </a>
+          )}
+        </div>
+      </header>
+      {rendering && (
+        <p className="sv-export-status" role="status">
+          Export · {activity}
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="sv-error">
+          {error}
+        </p>
+      )}
+      <main ref={layout} className="sv-layout" data-panel={panel}>
+        <section className="sv-workbench">
+          <div className="sv-preview-region">
+            <div className="sv-viewhead sv-preview-head">
+              <h2 className="sv-section-title">Preview</h2>
+              <label className="sv-ratio">
+                <span>Aspect ratio</span>
+                <select
+                  aria-label="Aspect ratio"
+                  value={ratio}
+                  onChange={(e) =>
+                    change({
+                      ...value,
+                      aspectRatio: e.target.value as AspectRatio,
+                    })
+                  }
+                >
+                  {aspectRatios.map((ratio) => (
+                    <option key={ratio} value={ratio}>
+                      {ratio}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {shot && (
+                <div className="sv-tabs">
+                  <button
+                    aria-pressed={mode !== "cut"}
+                    onClick={() => setMode("photo")}
+                  >
+                    Shot
+                  </button>
+                  <button
+                    aria-pressed={mode === "cut"}
+                    onClick={() => setMode("cut")}
+                  >
+                    Full cut
+                  </button>
+                </div>
+              )}
+            </div>
+            <EditorPreview
+              key={previewSubject}
+              project={previewProject}
+              liveShot={mode !== "cut"}
+              ratio={ratio}
+              cropTool={
+                editingCrop
+                  ? {
+                      change: (cropPosition) => patch({ cropPosition }),
+                      done: () => setMode("photo"),
+                    }
+                  : undefined
+              }
+              host={host}
+              photo={firstPreviewShot && assets[firstPreviewShot.assetId]?.url}
+              onDropPhotos={(files) => {
+                if (!uploading) void addPhotos(files);
+              }}
+            >
+              <div className="sv-empty">
+                <div className="sv-prints" aria-hidden="true">
+                  <i />
+                  <i />
+                  <i />
+                </div>
+                <div className="sv-invitation">
+                  <h2>Start with your photos</h2>
+                  <p>
+                    {host.upload
+                      ? "Add up to 12 photos in playback order."
+                      : "Select photos in your library to start a cut."}
+                  </p>
+                  {host.upload && (
+                    <button
+                      className="sv-primary"
+                      onClick={() => photoInput.current?.click()}
+                      disabled={uploading}
+                    >
+                      <ImagePlus aria-hidden="true" />
+                      {importStatus || "Choose photos"}
+                    </button>
+                  )}
+                </div>
+              </div>
+            </EditorPreview>
+            <div
+              className="sv-mobile-nav"
+              role="group"
+              aria-label="Editing panels"
+            >
+              {(
+                [
+                  ["storyboard", "Storyboard", Clapperboard],
+                  ["shot", "Shot settings", SlidersHorizontal],
+                  ["audio", "Audio", Music2],
+                ] as const
+              ).map(([key, label, Icon]) => (
+                <button
+                  key={key}
+                  type="button"
+                  disabled={key === "shot" && !shot}
+                  aria-pressed={panel === key}
+                  aria-controls={panelId + key}
+                  onClick={() => {
+                    if (
+                      layout.current &&
+                      layout.current.getBoundingClientRect().top < 0
+                    )
+                      layout.current.scrollIntoView({ block: "start" });
+                    setMobilePanel(key);
+                  }}
+                >
+                  <Icon aria-hidden="true" />
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <section
+            className="sv-storyboard"
+            id={panelId + "storyboard"}
+            aria-label="Storyboard"
+          >
+            <div className="sv-viewhead">
+              <h2 className="sv-section-title">
+                Storyboard{" "}
+                <small>
+                  {value.shots.length} / {MAX_SHOTS}
+                </small>
+              </h2>
+              <div className="sv-row">
+                {canClear && (
+                  <button
+                    type="button"
+                    className="sv-clear-project"
+                    disabled={uploading}
+                    onClick={clearProject}
+                  >
+                    Clear project
+                  </button>
+                )}
+                {host.upload && value.shots.length > 0 && (
+                  <button
+                    disabled={uploading || value.shots.length >= MAX_SHOTS}
+                    onClick={() => photoInput.current?.click()}
+                  >
+                    <Plus aria-hidden="true" />
+                    {importStatus || "Add photos"}
+                  </button>
+                )}
+              </div>
+            </div>
+            <input
+              hidden
+              ref={photoInput}
+              aria-label="Upload photos"
+              type="file"
+              multiple
+              accept="image/*"
+              onChange={(e) => {
+                const files = Array.from(e.target.files ?? []);
+                e.target.value = "";
+                void addPhotos(files);
+              }}
+            />
+            <div className="sv-timeline" ref={timeline}>
+              {!value.shots.length &&
+                (host.upload ? (
+                  <button
+                    className="sv-timeline-add"
+                    disabled={uploading}
+                    onClick={() => photoInput.current?.click()}
+                  >
+                    <Plus aria-hidden="true" /> Add photos
+                  </button>
+                ) : (
+                  <span className="sv-timeline-empty">No shots yet</span>
+                ))}
+              {value.shots.map((s, i) => (
+                <button
+                  key={s.id}
+                  aria-label={"Select shot " + (i + 1)}
+                  aria-pressed={s.id === shot?.id}
+                  draggable
+                  onDragStart={() => {
+                    drag.current = s.id;
+                  }}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    if (drag.current) move(drag.current, i);
+                    drag.current = null;
+                  }}
+                  onClick={() => {
+                    select(s.id);
+                    setMode("photo");
+                  }}
+                >
+                  <img
+                    src={
+                      assets[s.assetId]?.thumbnailUrl ?? assets[s.assetId]?.url
+                    }
+                    alt=""
+                    draggable={false}
+                    loading="lazy"
+                    decoding="async"
+                  />
+                  <span>
+                    {String(i + 1).padStart(2, "0")}{" "}
+                    <b>{Number((s.frames / FPS).toFixed(2))}s</b>
+                  </span>
+                </button>
+              ))}
+            </div>
+            {shot && (
+              <div
+                className="sv-shot-actions"
+                role="group"
+                aria-label="Selected photo actions"
+              >
+                <small>
+                  Shot {index + 1} of {value.shots.length}
+                </small>
+                {value.shots.length > 1 && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={index === 0}
+                      onClick={() => move(shot.id, index - 1)}
+                    >
+                      Move earlier
+                    </button>
+                    <button
+                      type="button"
+                      disabled={index === value.shots.length - 1}
+                      onClick={() => move(shot.id, index + 1)}
+                    >
+                      Move later
+                    </button>
+                  </>
+                )}
+                <button type="button" onClick={removePhoto}>
+                  <Trash2 aria-hidden="true" />
+                  Remove photo
+                </button>
+              </div>
+            )}
+          </section>
+        </section>
+        <aside>
+          <section
+            className="sv-shot-settings"
+            id={panelId + "shot"}
+            aria-label="Shot settings"
+          >
+            <div className="sv-viewhead">
+              <h2 className="sv-section-title">Shot settings</h2>
+              {shot && (
+                <small>
+                  {index + 1} of {value.shots.length}
+                </small>
+              )}
+            </div>
+            {shot ? (
+              <ShotInspector
+                shot={shot}
+                patch={patch}
+                editingCrop={editingCrop}
+                toggleCrop={
+                  canCrop
+                    ? () => setMode(editingCrop ? "photo" : "crop")
+                    : undefined
+                }
+                applyToAll={() =>
+                  change({
+                    ...value,
+                    shots: value.shots.map((s) => ({
+                      ...s,
+                      frames: shot.frames,
+                      direction: shot.direction,
+                      intensity: shot.intensity,
+                      zoom: shot.zoom,
+                      pan: shot.pan,
+                      fit: shot.fit,
+                    })),
+                  })
+                }
+              />
+            ) : (
+              <p className="sv-hint">
+                <SlidersHorizontal aria-hidden="true" />
+                Add a photo to edit its timing and motion.
+              </p>
+            )}
+          </section>
+          <section
+            className="sv-audio-settings"
+            id={panelId + "audio"}
+            aria-label="Audio"
+          >
+            {trackControls("music", "Music")}
+            {trackControls("voiceover", "Voiceover")}
+            {host.narrate && (
+              <details className="sv-inspect">
+                <summary>Generate AI voiceover</summary>
+                <label>
+                  Script
+                  <textarea
+                    value={script}
+                    maxLength={2000}
+                    onChange={(e) => setScript(e.target.value)}
+                  />
+                </label>
+                <label>
+                  Voice
+                  <select
+                    value={voice}
+                    onChange={(e) =>
+                      setVoice(e.target.value as Speech["voice"])
+                    }
+                  >
+                    {voices.map((v) => (
+                      <option key={v}>{v}</option>
+                    ))}
+                  </select>
+                </label>
+                <p>Uses your OpenAI API key. The voice is AI-generated.</p>
+                <button
+                  disabled={uploading || !script.trim()}
+                  onClick={() => void speak()}
+                >
+                  {uploading ? "Working…" : "Generate voiceover"}
+                </button>
+              </details>
+            )}
+          </section>
+        </aside>
+      </main>
+    </div>
+  );
+}

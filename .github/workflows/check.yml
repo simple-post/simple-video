@@ -28,6 +28,11 @@ jobs:
         env:
           ONNXRUNTIME_NODE_INSTALL: skip
       - run: npm test
+      - name: Test preview continuity in Chrome
+        if: runner.os == 'Linux'
+        run: |
+          command -v google-chrome || npx playwright-core install --with-deps chrome
+          npm run test:preview
       - run: npm run check
       - run: npm run format:check
       - run: npm run check:package

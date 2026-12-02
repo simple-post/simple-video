@@ -145,7 +145,14 @@ export async function runExperiment(
   const spec = SpecSchema.parse(input);
   const plan = planExperiment(spec);
   const signature = hash(
-    stable({ spec, provider: provider.identity, storyboard: 1 }),
+    stable({
+      spec,
+      provider: provider.identity,
+      storyboard: 1,
+      ...(spec.voiceover
+        ? { voiceoverHash: await fileHash(spec.voiceover.file) }
+        : {}),
+    }),
   );
   const id = safeId(options.id ?? `${spec.type}-${signature.slice(0, 12)}`);
   const root = resolve(options.root);
