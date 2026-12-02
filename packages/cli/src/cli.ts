@@ -1,10 +1,11 @@
-import { Command, CommanderError, Option } from "commander";
+import { Argument, Command, CommanderError, Option } from "commander";
 import { dirname, resolve, join } from "node:path";
 import { readFileSync } from "node:fs";
 import { readdir, cp, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { SpecSchema, planExperiment } from "./spec.js";
+import { musicPresets, presetWav } from "./soundtrack.js";
 import {
   CliError,
   cliCommand,
@@ -341,6 +342,17 @@ program
     });
     await copyFile(media.output, path, constants.COPYFILE_EXCL);
     result({ ...media, output: path, paidRequests: 0 });
+  });
+program
+  .command("music")
+  .description("Save an original 30-second playground score as a local WAV")
+  .addArgument(new Argument("<preset>").choices(Object.keys(musicPresets)))
+  .requiredOption("--output <wav>", "new local WAV file")
+  .action(async (preset: keyof typeof musicPresets, o) => {
+    const { writeFile } = await import("node:fs/promises");
+    const output = resolve(o.output);
+    await writeFile(output, presetWav(preset), { flag: "wx" });
+    result({ output, credit: musicPresets[preset], paidRequests: 0 });
   });
 program
   .command("narrate")

@@ -22,7 +22,8 @@ import {
   preparePhotoDepth,
   DEPTH_VERSION,
   RENDER_VERSION,
-  scoreWav,
+  musicPresets,
+  presetWav,
 } from "@simple-post/video/renderer";
 import { generateNarration, speechModel } from "@simple-post/video/narration";
 
@@ -258,18 +259,9 @@ export async function createPlayground({
   let musicLibrary;
   async function loadMusicLibrary() {
     return Promise.all(
-      ["playful", "suspense"].map(async (preset) => {
-        const asset = await storeAsset(
-          scoreWav({ music: preset, cues: [] }, 30),
-          "audio/wav",
-        );
-        return {
-          ...asset,
-          name:
-            preset === "playful"
-              ? "Playful · Simple Video"
-              : "Suspense · Simple Video",
-        };
+      Object.entries(musicPresets).map(async ([preset, name]) => {
+        const asset = await storeAsset(presetWav(preset), "audio/wav");
+        return { ...asset, name };
       }),
     );
   }

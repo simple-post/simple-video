@@ -25,7 +25,7 @@ import { mixTracks } from "./tracks.js";
 
 export { DEPTH_VERSION } from "./depth.js";
 export { RENDER_VERSION } from "./render.js";
-export { scoreWav } from "./soundtrack.js";
+export { musicPresets, presetWav, scoreWav } from "./soundtrack.js";
 export type RenderOptions = {
   files: Readonly<Record<string, string>>;
   root: string;

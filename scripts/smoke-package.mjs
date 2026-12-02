@@ -102,7 +102,13 @@ try {
   const fixture = join(directory, "fixture");
   invoke(["init", fixture, "--local"]);
   const project = join(directory, "project");
-  invoke(["init", project, "--photo", join(fixture, "photos", "loop.png")]);
+  const photo = join(fixture, "photos", "loop.png");
+  invoke(["init", project, "--agent-image", photo]);
+  const plan = JSON.parse(
+    invoke(["--project", project, "plan", "--json", "--no-input"]),
+  ).data;
+  assert.equal(plan.imageOrigin, "agent");
+  assert.equal(plan.paidImageRequests, 0);
   const recipeFile = join(project, "simple-video.json");
   const recipe = JSON.parse(readFileSync(recipeFile, "utf8"));
   recipe.video = {
@@ -132,6 +138,61 @@ try {
   assert.equal(created.data.export.published, false);
   assert.ok(existsSync(created.data.export.video));
   assert.ok(existsSync(created.data.contactSheet));
+  const music = JSON.parse(
+    invoke([
+      "music",
+      "playful",
+      "--output",
+      "playful.wav",
+      "--json",
+      "--no-input",
+    ]),
+  ).data;
+  const cut = {
+    name: "Agent cut",
+    schemaVersion: 1,
+    aspectRatio: "1:1",
+    shots: [
+      {
+        id: "s1",
+        assetId: "photo",
+        frames: 30,
+        direction: "still",
+        intensity: 0.1,
+        zoom: { direction: "in", amount: 0.12 },
+        pan: { direction: "right", amount: 0.08 },
+        fit: "cover",
+        cropPosition: { x: 0.8, y: 0.3 },
+        caption: "First shot",
+        captionPosition: "top",
+      },
+    ],
+    music: {
+      assetId: "music",
+      startSeconds: 2,
+      gainDb: -6,
+      credit: music.credit,
+    },
+  };
+  writeFileSync(
+    join(directory, "cut.json"),
+    JSON.stringify({ project: cut, files: { photo, music: music.output } }),
+  );
+  const composition = JSON.parse(
+    invoke([
+      "compose",
+      "cut.json",
+      "--preview",
+      "--output",
+      "cut.mp4",
+      "--json",
+      "--no-input",
+    ]),
+  ).data;
+  assert.equal(composition.report.frames, 30);
+  assert.equal(composition.paidRequests, 0);
+  assert.deepEqual(composition.credits, ["Playful · Simple Video"]);
+  assert.ok(existsSync(composition.output));
   assert.match(invoke(["skill", "--print"]), /name: simple-video/);
   invoke(["skill", "--output", join(directory, "agent-skill")]);
   assert.ok(existsSync(join(directory, "agent-skill", "SKILL.md")));

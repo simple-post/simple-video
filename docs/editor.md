@@ -20,15 +20,13 @@ To use an HTTPS reverse proxy, set `SIMPLE_VIDEO_PUBLIC_URL` to the exact browse
 
 ## Embed the React editor
 
-Depend on `@simple-post/video-core` and `@simple-post/video-editor` and provide React and React DOM. Both packages have browser-safe ESM entry points and TypeScript declarations. Before the packages are released, install locally built tarballs. From the repository root:
+Install the editor and project model in a React 18 or 19 app. Both packages provide browser-safe ESM entry points and TypeScript declarations.
 
 ```sh
-npm run build
-npm pack -w @simple-post/video-core
-npm pack -w @simple-post/video-editor
+npm install @simple-post/video-editor @simple-post/video-core
 ```
 
-Install both tarball paths together in the consuming app. Render the editor in a React client component:
+Install `@simple-post/video` in the Node.js backend that provides native depth and MP4 rendering. Render the editor in a React client component:
 
 ```tsx
 import { useState } from "react";
@@ -136,6 +134,8 @@ simple-video compose cut.json --output afternoon.mp4
 Each shot can independently set `zoom.direction` (in, out, off) and `pan.direction` (left, right, up, down, off). Both effects are optional. Their `amount` is a fraction from 0.01 to 0.5. A pan of 0.1 travels 10% of the frame. Set the shot’s `direction` to `"still"` to disable parallax while using these effects.
 
 `files` resolves relative to the project file. Use a new output filename for each export. A soundtrack or voiceover uses an entry under `project.music` or `project.voiceover`, for example `{"assetId":"voice","startSeconds":0,"gainDb":0}`, and a corresponding file mapping. Playgrounds and product hosts supply IDs and use their own file resolver. Existing generation templates and `simple-video.json` recipes still use `plan` and `create`.
+
+To use the playground’s original music, run `simple-video music playful --output music.wav --json --no-input` (or choose `suspense`). Use the returned `output` in the file map and `credit` in the music track. The CLI and playground synthesize the same 30-second WAV for each preset.
 
 ## Agent image generation and optional voiceover
 

@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 1.1.0 — 2026-12-02
+
+- Published the React editor and shared project model as separate npm packages. The CLI exposes the native renderer at `@simple-post/video/renderer`.
+- Added `simple-video music` to use either playground score in a CLI composition.
 
 - Added undoable project clearing and selected-photo removal in the storyboard. Moved crop adjustment beside the shot’s framing setting.
 
