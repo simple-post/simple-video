@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.0 — 2026-12-03
+
+- Export H.264 MP4s directly in the browser with WebGL 2 and WebCodecs. Browser exports include captions, music and voiceover and return an MP4 Blob to the host.
+- Choose browser-only, backend-only or both for full-cut previews and exports. When both are available, the editor shows a render engine selector.
+
 ## 1.1.1 — 2026-12-03
 
 - Release the core, React editor and CLI together through GitHub Actions. Document npm’s first-publish and trusted publisher activation steps for new package names.

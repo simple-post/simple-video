@@ -1,5 +1,21 @@
 import { cameraMove, centerCrop, type Shot } from "@simple-post/video-core";
 
+export async function loadTexture(url: string, signal: AbortSignal) {
+  signal.throwIfAborted();
+  const image = new Image();
+  image.crossOrigin = "anonymous";
+  const cancel = () => image.removeAttribute("src");
+  signal.addEventListener("abort", cancel, { once: true });
+  try {
+    image.src = url;
+    await image.decode();
+    signal.throwIfAborted();
+    return image;
+  } finally {
+    signal.removeEventListener("abort", cancel);
+  }
+}
+
 const vertex = `#version 300 es
 out vec2 screenUV;
 void main() {
@@ -12,10 +28,10 @@ void main() {
 // background so a foreground silhouette wins when two surfaces overlap.
 const fragment = `#version 300 es
 precision highp float;
-uniform sampler2D photo, depthMap;
+uniform sampler2D photo, depthMap, caption;
 uniform vec2 coverSpan, insideSpan, crop, pan, travel;
 uniform float zoom, relief, panelAspect;
-uniform bool contain;
+uniform bool contain, captioned;
 in vec2 screenUV;
 out vec4 color;
 
@@ -31,7 +47,7 @@ float heightAt(vec2 p) {
   return textureLod(depthMap, p, 0.0).r;
 }
 
-void main() {
+vec4 scene() {
   vec2 p = (screenUV - 0.5 + pan) / zoom + 0.5;
   if (!contain) p = crop * (1.0 - coverSpan) + p * coverSpan;
   if (relief > 0.0) {
@@ -57,13 +73,19 @@ void main() {
     vec2 uv = insideUV(p);
     if (outside(uv)) {
       // The native parallax panel has a blurred photo behind its inset.
-      color = relief > 0.0 ? textureLod(photo, (p - 0.5) * coverSpan + 0.5, 5.0)
+      return relief > 0.0 ? textureLod(photo, (p - 0.5) * coverSpan + 0.5, 5.0)
                            : vec4(20.0/255.0, 24.0/255.0, 36.0/255.0, 1);
-      return;
     }
     p = uv;
   }
-  color = vec4(texture(photo, p).rgb, 1);
+  return vec4(texture(photo, p).rgb, 1);
+}
+void main() {
+  color = scene();
+  if (captioned) {
+    vec4 ink = texture(caption, screenUV);
+    color.rgb = mix(color.rgb, ink.rgb, ink.a);
+  }
 }`;
 
 export function liveCamera(canvas: HTMLCanvasElement) {
@@ -95,6 +117,8 @@ export function liveCamera(canvas: HTMLCanvasElement) {
       [
         "photo",
         "depthMap",
+        "caption",
+        "captioned",
         "coverSpan",
         "insideSpan",
         "crop",
@@ -106,7 +130,7 @@ export function liveCamera(canvas: HTMLCanvasElement) {
         "contain",
       ].map((name) => [name, gl.getUniformLocation(program, name)]),
     );
-    const textures = [0, 1].map((unit) => {
+    const textures = ["photo", "depthMap", "caption"].map((name, unit) => {
       const texture = gl.createTexture();
       gl.activeTexture(gl.TEXTURE0 + unit);
       gl.bindTexture(gl.TEXTURE_2D, texture);
@@ -129,13 +153,13 @@ export function liveCamera(canvas: HTMLCanvasElement) {
         unit === 0 ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR,
       );
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-      gl.uniform1i(unit === 0 ? uniform.photo : uniform.depthMap, unit);
+      gl.uniform1i(uniform[name], unit);
       return texture;
     });
     let imageAspect = 1;
     return {
       release,
-      upload(image: HTMLImageElement, unit: 0 | 1) {
+      upload(image: HTMLImageElement | HTMLCanvasElement, unit: 0 | 1 | 2) {
         gl.activeTexture(gl.TEXTURE0 + unit);
         gl.bindTexture(gl.TEXTURE_2D, textures[unit]);
         gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
@@ -148,11 +172,19 @@ export function liveCamera(canvas: HTMLCanvasElement) {
           image,
         );
         if (unit === 0) {
-          imageAspect = image.naturalWidth / image.naturalHeight;
+          imageAspect =
+            image instanceof HTMLImageElement
+              ? image.naturalWidth / image.naturalHeight
+              : image.width / image.height;
           gl.generateMipmap(gl.TEXTURE_2D);
         }
         if (gl.getError() !== gl.NO_ERROR)
-          throw Error("This device could not load the preview textures");
+          throw Error("This device could not load the video textures");
+      },
+      setSize(width: number, height: number) {
+        canvas.width = width;
+        canvas.height = height;
+        gl.viewport(0, 0, width, height);
       },
       resize() {
         const { width, height } = canvas.getBoundingClientRect();
@@ -171,7 +203,8 @@ export function liveCamera(canvas: HTMLCanvasElement) {
           gl.viewport(0, 0, w, h);
         }
       },
-      draw(shot: Shot, frame: number, hasDepth: boolean) {
+      draw(shot: Shot, frame: number, hasDepth: boolean, captioned = false) {
+        if (gl.isContextLost()) return false;
         const aspect = canvas.width / canvas.height;
         const t = frame / Math.max(1, shot.frames - 1);
         const move = cameraMove(shot);
@@ -212,7 +245,9 @@ export function liveCamera(canvas: HTMLCanvasElement) {
         gl.uniform1f(uniform.relief, active ? 1 : 0);
         gl.uniform1f(uniform.panelAspect, contain ? aspect : imageAspect);
         gl.uniform1i(uniform.contain, contain ? 1 : 0);
+        gl.uniform1i(uniform.captioned, captioned ? 1 : 0);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
+        return true;
       },
     };
   } catch (error) {

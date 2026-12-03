@@ -5,6 +5,8 @@ import {
   VideoEditor,
   type EditorAsset,
   type EditorTheme,
+  type RenderEngine,
+  type RenderMode,
   type VideoHost,
 } from "@simple-post/video-editor";
 import "@simple-post/video-editor/style.css";
@@ -15,6 +17,9 @@ import {
 } from "@simple-post/video-core";
 
 const draftKey = "simple-video.studio.v1";
+function playgroundMode(value: string | null): RenderMode {
+  return value === "browser" || value === "backend" ? value : "both";
+}
 function restore(): {
   project: VideoProject;
   assets: Record<string, EditorAsset>;
@@ -79,6 +84,26 @@ async function waitForJob(
   return job;
 }
 function Studio() {
+  const [serverMode, setServerMode] = useState<RenderMode>();
+  const [configError, setConfigError] = useState("");
+  const [mode, setMode] = useState(() =>
+    playgroundMode(new URL(location.href).searchParams.get("render")),
+  );
+  const [initialEngine] = useState<RenderEngine>(() =>
+    new URL(location.href).searchParams.get("engine") === "browser"
+      ? "browser"
+      : "backend",
+  );
+  useEffect(() => {
+    const controller = new AbortController();
+    request("api/config", { signal: controller.signal })
+      .then(({ renderMode }) => setServerMode(renderMode))
+      .catch(() => {
+        if (!controller.signal.aborted)
+          setConfigError("Could not load the playground settings.");
+      });
+    return () => controller.abort();
+  }, []);
   const [theme, setTheme] = useState<EditorTheme>(() =>
     new URL(location.href).searchParams.get("theme") === "simple-photo"
       ? "simple-photo"
@@ -155,18 +180,43 @@ function Studio() {
   }, []);
   return (
     <div className="studio-shell" data-sv-theme={theme}>
+      {configError && <p role="alert">{configError}</p>}
       {storageError && (
         <p role="alert">This browser could not save the draft.</p>
       )}
-      <VideoEditor
-        theme={theme}
-        host={host}
-        musicLibrary={musicLibrary}
-        value={project}
-        onChange={setProject}
-        assets={assets}
-      />
+      {serverMode && (
+        <VideoEditor
+          theme={theme}
+          host={host}
+          musicLibrary={musicLibrary}
+          value={project}
+          onChange={setProject}
+          assets={assets}
+          renderMode={serverMode === "both" ? mode : serverMode}
+          defaultRenderEngine={initialEngine}
+        />
+      )}
       <footer className="studio-appearance">
+        {serverMode === "both" && (
+          <label>
+            Allowed render engines
+            <select
+              value={mode}
+              onChange={(e) => {
+                const next = playgroundMode(e.target.value);
+                const url = new URL(location.href);
+                if (next === "both") url.searchParams.delete("render");
+                else url.searchParams.set("render", next);
+                history.replaceState(history.state, "", url);
+                setMode(next);
+              }}
+            >
+              <option value="both">Browser and backend</option>
+              <option value="browser">Browser only</option>
+              <option value="backend">Backend only</option>
+            </select>
+          </label>
+        )}
         <label>
           Playground theme
           <select

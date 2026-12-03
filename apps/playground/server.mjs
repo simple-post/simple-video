@@ -118,10 +118,13 @@ export async function createPlayground({
   bindAddress = "127.0.0.1",
   accessToken,
   publicAccess,
+  renderMode = "both",
   render = renderProject,
   prepareDepth = preparePhotoDepth,
   narrate = generateNarration,
 }) {
+  if (!["browser", "backend", "both"].includes(renderMode))
+    throw Error("Set SIMPLE_VIDEO_RENDER_MODE to browser, backend, or both.");
   if (!isIPv4(bindAddress) || bindAddress === "0.0.0.0")
     throw Error("Choose a specific local IPv4 address for the playground.");
   if (!bindAddress.startsWith("127.") && !accessToken)
@@ -270,7 +273,10 @@ export async function createPlayground({
       res.setHeader("x-content-type-options", "nosniff");
       res.setHeader(
         "Content-Security-Policy",
-        "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'",
+        "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'" +
+          (renderMode === "backend"
+            ? ""
+            : "; media-src 'self' blob:; worker-src 'self' blob:; script-src 'self' 'wasm-unsafe-eval'"),
       );
       const host = bindAddress + ":" + req.socket.localPort;
       const throughTunnel = publicUrl && req.headers.host === publicUrl.host;
@@ -429,6 +435,8 @@ export async function createPlayground({
           return reply(res, mediaLinks(await startDepth(assetId)), 202);
         }
         if (path === "/api/renders") {
+          if (renderMode === "browser")
+            throw httpError(403, "Backend rendering is disabled.");
           const data = await json(req);
           if (!["preview", "export"].includes(data.profile))
             throw httpError(400, "Unknown render profile.");
@@ -445,6 +453,7 @@ export async function createPlayground({
         }
       } else if (req.method === "GET" || req.method === "HEAD") {
         const [, area, key] = path.split("/");
+        if (path === "/api/config") return reply(res, { renderMode });
         if (path === "/api/music") {
           musicLibrary ??= loadMusicLibrary().catch((e) => {
             musicLibrary = undefined;
@@ -546,6 +555,7 @@ if (
     bindAddress,
     accessToken,
     publicAccess,
+    renderMode: process.env.SIMPLE_VIDEO_RENDER_MODE,
   });
   server.listen(Number(process.env.PORT ?? 4173), bindAddress, () => {
     const url = new URL(`http://${bindAddress}:${server.address().port}/`);

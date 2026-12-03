@@ -850,3 +850,152 @@ test("storyboard removal targets one occurrence and clear resets the draft with 
   assert.equal((await readProject()).name, "Untitled cut");
   assert.ok((await fetch(new URL(photo.url, url))).ok);
 });
+
+test(
+  "browser-only mode exports a playable MP4 with parallax, caption and AAC",
+  { timeout: 90000 },
+  async (t) => {
+    const photo = await sharp({
+      create: { width: 540, height: 960, channels: 3, background: "#3380a0" },
+    })
+      .png()
+      .toBuffer();
+    const depth = await sharp({
+      create: { width: 54, height: 96, channels: 3, background: "#bbbbbb" },
+    })
+      .png()
+      .toBuffer();
+    let depthCalls = 0;
+    let renders = 0;
+    const { page, url, root } = await openStudio(
+      t,
+      { acceptDownloads: true },
+      {
+        renderMode: "browser",
+        prepareDepth: async () => {
+          depthCalls++;
+          return depth;
+        },
+        render: async () => {
+          throw Error("The browser-only server accepted a render.");
+        },
+      },
+    );
+    const headers = {
+      "X-Simple-Video": "1",
+      "content-type": "application/json",
+    };
+    const upload = await fetch(url + "/api/assets", {
+      method: "POST",
+      headers: { ...headers, "content-type": "image/png" },
+      body: photo,
+    });
+    assert.ok(upload.ok);
+    const asset = await upload.json();
+    const [music] = await (await fetch(url + "/api/music")).json();
+    const project = {
+      schemaVersion: 1,
+      name: "Browser export",
+      shots: [
+        {
+          ...createShot("test", asset.id),
+          frames: 15,
+          caption: "Browser caption",
+        },
+      ],
+      music: { assetId: music.id, gainDb: -6, startSeconds: 0 },
+    };
+    await seedDraft(page, {
+      project,
+      assets: { [asset.id]: asset, [music.id]: music },
+    });
+    page.on("request", (request) => {
+      if (request.method() === "POST" && request.url().endsWith("/api/renders"))
+        renders++;
+    });
+    await page.goto(url + "/?render=backend");
+    await page.getByText("Live preview", { exact: true }).waitFor();
+    assert.equal(await page.getByLabel("Render engine").count(), 0);
+    assert.equal(
+      (
+        await fetch(url + "/api/renders", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ project, profile: "export" }),
+        })
+      ).status,
+      403,
+    );
+    const canEncode = await page.evaluate(async () => {
+      if (!window.VideoEncoder) return false;
+      return (
+        await VideoEncoder.isConfigSupported({
+          codec: "avc1.420028",
+          width: 1080,
+          height: 1920,
+          bitrate: 8000000,
+          framerate: 30,
+        })
+      ).supported;
+    });
+    if (!canEncode) {
+      await page.getByRole("button", { name: "Export MP4" }).click();
+      await page
+        .getByRole("alert")
+        .getByText(/H\.264 encoding is unavailable/)
+        .waitFor();
+      assert.equal(renders, 0);
+      return;
+    }
+    await page.getByRole("button", { name: "Full cut" }).click();
+    await page
+      .getByText("Ready to play", { exact: true })
+      .waitFor({ timeout: 40000 });
+    assert.match(
+      await page
+        .locator('video[aria-label="Video preview"]')
+        .getAttribute("src"),
+      /^blob:/,
+    );
+    await page.getByRole("button", { name: "Export MP4" }).click();
+    const link = page.getByRole("link", { name: "Download MP4" });
+    await link.waitFor({ timeout: 40000 });
+    assert.match(await link.getAttribute("href"), /^blob:/);
+    const download = page.waitForEvent("download");
+    await link.click();
+    const file = join(root, "browser-test.mp4");
+    await (await download).saveAs(file);
+    const { streams } = JSON.parse(
+      execFileSync(
+        "ffprobe",
+        ["-v", "error", "-show_streams", "-of", "json", file],
+        { encoding: "utf8" },
+      ),
+    );
+    const [video, audio] = streams;
+    assert.deepEqual(
+      [video.codec_name, video.width, video.height, video.nb_frames],
+      ["h264", 1080, 1920, "15"],
+    );
+    assert.equal(audio.codec_name, "aac");
+    const frame = execFileSync("ffmpeg", [
+      "-v",
+      "error",
+      "-i",
+      file,
+      "-frames:v",
+      "1",
+      "-vf",
+      "crop=240:30:420:1610,format=gray",
+      "-f",
+      "rawvideo",
+      "-",
+    ]);
+    assert.ok(
+      frame.some((value) => value > 205),
+      "caption text is visible inside the MP4",
+    );
+    assert.equal(depthCalls, 1);
+    assert.equal(renders, 0);
+  },
+);

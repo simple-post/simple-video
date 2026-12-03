@@ -193,6 +193,18 @@
 .sv-row {
   flex-wrap: wrap;
 }
+.sv-editor .sv-render-engine {
+  min-height: 36px;
+  padding: 0.45rem 0.6rem;
+  color: var(--_sv-text);
+  background: var(--_sv-panel);
+  border: 1px solid var(--_sv-border);
+  border-radius: 8px;
+  font: 550 0.82rem/1.3 var(--_sv-sans);
+}
+.sv-editor .sv-render-engine:disabled {
+  opacity: 0.48;
+}
 .sv-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) clamp(270px, 26%, 350px);
@@ -515,6 +527,7 @@
   color: var(--_sv-text);
   background: var(--_sv-panel);
   font: 0.76rem/1.5 var(--_sv-mono);
+  justify-content: space-between;
 }
 .sv-status span:last-child {
   flex-shrink: 0;
@@ -835,11 +848,11 @@
     flex-wrap: nowrap;
     gap: 0.3rem;
   }
-  .sv-actions button:first-child {
+  .sv-actions .sv-undo {
     width: 44px;
     padding: 0;
   }
-  .sv-actions button:first-child span {
+  .sv-actions .sv-undo span {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -848,6 +861,12 @@
   }
   .sv-actions:has(a[download]) button.sv-primary {
     display: none;
+  }
+  .sv-top:has(.sv-render-engine) .sv-actions {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    justify-content: flex-end;
+    flex-wrap: wrap;
   }
   .sv-storyboard .sv-viewhead {
     margin-bottom: 0.35rem;

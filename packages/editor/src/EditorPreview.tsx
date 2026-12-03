@@ -15,7 +15,7 @@ import {
   type CropPosition,
   type VideoProject,
 } from "@simple-post/video-core";
-import type { VideoHost, VideoResult } from "./index.js";
+import type { RenderVideo, VideoHost, VideoResult } from "./index.js";
 
 import { CropSurface, objectPosition } from "./CropSurface.js";
 import { useLiveShot } from "./useLiveShot.js";
@@ -24,18 +24,22 @@ type Take = { revision: string; framing: string; video: VideoResult };
 export function EditorPreview({
   project,
   liveShot,
+  deferRender,
   ratio,
   cropTool,
-  host,
+  render,
+  prepareDepth,
   photo,
   onDropPhotos,
   children,
 }: {
   project?: VideoProject;
   liveShot: boolean;
+  deferRender: boolean;
   ratio: AspectRatio;
   cropTool?: { change: (position: CropPosition) => void; done: () => void };
-  host: VideoHost;
+  render: RenderVideo;
+  prepareDepth?: VideoHost["prepareDepth"];
   photo?: string;
   onDropPhotos: (files: FileList) => void;
   children: ReactNode;
@@ -53,6 +57,21 @@ export function EditorPreview({
   const [attempt, retry] = useState(0);
   const player = useRef<HTMLVideoElement>(null);
   const pendingPlayer = useRef<HTMLVideoElement>(null);
+  const owned = useRef(new Set<VideoResult>());
+  useEffect(() => {
+    const results = owned.current;
+    return () => {
+      for (const result of results) result.dispose?.();
+      results.clear();
+    };
+  }, []);
+  useEffect(() => {
+    for (const result of owned.current) {
+      if (shown?.video === result || rendered?.video === result) continue;
+      result.dispose?.();
+      owned.current.delete(result);
+    }
+  }, [shown, rendered]);
   const [waitingForPlay, setWaitingForPlay] = useState<string>();
   const [tapToStart, setTapToStart] = useState<string>();
   const first = project?.shots[0];
@@ -62,7 +81,7 @@ export function EditorPreview({
   const live = useLiveShot(
     first,
     photo,
-    liveShot ? host.prepareDepth : undefined,
+    liveShot ? prepareDepth : undefined,
     editing,
   );
   const holdPhoto =
@@ -83,11 +102,17 @@ export function EditorPreview({
       player.current?.pause();
       return;
     }
-    if (!recipe || live.enabled) return;
+    if (
+      !recipe ||
+      live.enabled ||
+      deferRender ||
+      rendered?.revision === revision
+    )
+      return;
     const controller = new AbortController();
     const timeout = setTimeout(async () => {
       try {
-        const video = await host.render(
+        const video = await render(
           JSON.parse(recipe),
           "preview",
           controller.signal,
@@ -96,10 +121,11 @@ export function EditorPreview({
           },
         );
         if (!controller.signal.aborted) {
+          if (video.dispose) owned.current.add(video);
           setProgress({ revision, message: "Loading video preview" });
           setFailure(undefined);
           setRendered({ revision, framing, video });
-        }
+        } else video.dispose?.();
       } catch (e) {
         if (!controller.signal.aborted)
           setFailure({
@@ -112,7 +138,16 @@ export function EditorPreview({
       clearTimeout(timeout);
       controller.abort();
     };
-  }, [host, recipe, revision, framing, editing, live.enabled]);
+  }, [
+    render,
+    recipe,
+    revision,
+    framing,
+    editing,
+    live.enabled,
+    deferRender,
+    rendered?.revision,
+  ]);
 
   // Keep the outgoing element on screen until the replacement has decoded
   // a frame at the current playhead. Reuse the preloaded element on promotion.

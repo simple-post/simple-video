@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   Clapperboard,
   Download,
@@ -38,14 +38,24 @@ export type EditorAsset = {
   url: string;
   thumbnailUrl?: string;
 };
-export type VideoResult = { url: string; poster?: string; credits?: string[] };
+export type VideoResult = {
+  url: string;
+  poster?: string;
+  credits?: string[];
+  /** Browser exports also provide the MP4 bytes for a host to save or upload. */
+  file?: Blob;
+  dispose?: () => void;
+};
+export type RenderVideo = (
+  project: VideoProject,
+  profile: Profile,
+  signal: AbortSignal,
+  onProgress: (message: string) => void,
+) => Promise<VideoResult>;
+export type RenderEngine = "browser" | "backend";
+export type RenderMode = RenderEngine | "both";
 export interface VideoHost {
-  render(
-    project: VideoProject,
-    profile: Profile,
-    signal: AbortSignal,
-    onProgress: (message: string) => void,
-  ): Promise<VideoResult>;
+  render?: RenderVideo;
   /** URL of the grayscale depth image, aligned to the full photo, white nearest. */
   prepareDepth?(
     assetId: string,
@@ -64,6 +74,8 @@ type DraftHistoryEntry = {
 export type EditorTheme = "simple-post" | "simple-photo";
 export interface VideoEditorProps {
   theme?: EditorTheme;
+  renderMode?: RenderMode;
+  defaultRenderEngine?: RenderEngine;
   musicLibrary?: readonly EditorAsset[];
   value: VideoProject;
   assets: Readonly<Record<string, EditorAsset>>;
@@ -105,6 +117,8 @@ export function VideoEditor({
   onExport,
   musicLibrary = [],
   theme = "simple-post",
+  renderMode = "backend",
+  defaultRenderEngine = "backend",
 }: VideoEditorProps) {
   const nameId = useId();
   const panelId = useId();
@@ -118,8 +132,36 @@ export function VideoEditor({
   const [mode, setMode] = useState<"photo" | "cut" | "crop">("photo");
   const [finished, setFinished] = useState<{
     key: string;
+    engine: RenderEngine;
     video: VideoResult;
   }>();
+  const [selectedEngine, selectEngine] = useState(defaultRenderEngine);
+  const engine =
+    renderMode === "both"
+      ? host.render
+        ? selectedEngine
+        : "browser"
+      : renderMode;
+  const currentEngine = useRef(engine);
+  currentEngine.current = engine;
+  const browserAssets = engine === "browser" ? assets : undefined;
+  const render = useMemo<RenderVideo>(() => {
+    if (browserAssets)
+      return async (project, profile, signal, progress) =>
+        (await import("./browser-renderer.js")).renderInBrowser(
+          project,
+          profile,
+          signal,
+          progress,
+          browserAssets,
+          host.prepareDepth,
+        );
+    return (project, profile, signal, progress) => {
+      if (!host.render)
+        return Promise.reject(Error("Backend rendering is unavailable."));
+      return host.render(project, profile, signal, progress);
+    };
+  }, [browserAssets, host]);
   const [activity, setActivity] = useState("");
   const [uploading, setUploading] = useState(false);
   const [rendering, setRendering] = useState(false);
@@ -176,7 +218,11 @@ export function VideoEditor({
     previewProject?.shots.map((s) => [s.id, s.assetId]),
   ]);
   const firstPreviewShot = previewProject?.shots[0];
-  const exported = finished?.key === key ? finished.video : undefined;
+  const exported =
+    finished?.key === key && finished.engine === engine
+      ? finished.video
+      : undefined;
+  useEffect(() => () => finished?.video.dispose?.(), [finished]);
   useEffect(
     () => () => {
       job.current?.abort();
@@ -215,6 +261,7 @@ export function VideoEditor({
     job.current = null;
     setRendering(false);
     setActivity("");
+    setFinished(undefined);
     change(createEmptyProject(), { script, voice });
     select(undefined);
     setMode("photo");
@@ -326,7 +373,7 @@ export function VideoEditor({
     setError("");
     setActivity("Preparing export");
     try {
-      const video = await host.render(
+      const video = await render(
         value,
         "export",
         controller.signal,
@@ -334,10 +381,16 @@ export function VideoEditor({
           if (!controller.signal.aborted) setActivity(message);
         },
       );
-      if (!controller.signal.aborted) {
-        setFinished({ key, video });
-        if (JSON.stringify(latest.current) === key) onExport?.(video, value);
+      if (
+        controller.signal.aborted ||
+        currentEngine.current !== engine ||
+        JSON.stringify(latest.current) !== key
+      ) {
+        video.dispose?.();
+        return;
       }
+      setFinished({ key, engine, video });
+      onExport?.(video, value);
     } catch (e) {
       if (!controller.signal.aborted) setError((e as Error).message);
     } finally {
@@ -366,6 +419,7 @@ export function VideoEditor({
           <label>
             Music library
             <select
+              className="sv-render-engine"
               aria-label="Music library"
               value={
                 musicLibrary.some((a) => a.id === track?.assetId)
@@ -493,7 +547,25 @@ export function VideoEditor({
           </div>
         </div>
         <div className="sv-actions">
+          {renderMode === "both" && host.render && (
+            <select
+              aria-label="Render engine"
+              title="Render engine"
+              value={engine}
+              disabled={rendering}
+              onChange={(e) => {
+                selectEngine(
+                  e.target.value === "browser" ? "browser" : "backend",
+                );
+                setError("");
+              }}
+            >
+              <option value="browser">Browser</option>
+              <option value="backend">Backend</option>
+            </select>
+          )}
           <button
+            className="sv-undo"
             disabled={!history.length}
             onClick={() => {
               const previous = history.at(-1)!;
@@ -528,9 +600,12 @@ export function VideoEditor({
         </div>
       </header>
       {rendering && (
-        <p className="sv-export-status" role="status">
-          Export · {activity}
-        </p>
+        <div className="sv-export-status sv-row">
+          <span role="status">Export · {activity}</span>
+          <button type="button" onClick={() => job.current?.abort()}>
+            Cancel export
+          </button>
+        </div>
       )}
       {error && (
         <p role="alert" className="sv-error">
@@ -579,9 +654,10 @@ export function VideoEditor({
               )}
             </div>
             <EditorPreview
-              key={previewSubject}
+              key={engine + previewSubject}
               project={previewProject}
               liveShot={mode !== "cut"}
+              deferRender={rendering && engine === "browser"}
               ratio={ratio}
               cropTool={
                 editingCrop
@@ -591,7 +667,8 @@ export function VideoEditor({
                     }
                   : undefined
               }
-              host={host}
+              render={render}
+              prepareDepth={host.prepareDepth}
               photo={firstPreviewShot && assets[firstPreviewShot.assetId]?.url}
               onDropPhotos={(files) => {
                 if (!uploading) void addPhotos(files);

@@ -2,23 +2,7 @@ import { Pause, Play } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { FPS, type Shot } from "@simple-post/video-core";
 import type { VideoHost } from "./index.js";
-import { liveCamera } from "./live-camera.js";
-
-async function loadTexture(url: string, signal: AbortSignal) {
-  signal.throwIfAborted();
-  const image = new Image();
-  image.crossOrigin = "anonymous";
-  const cancel = () => image.removeAttribute("src");
-  signal.addEventListener("abort", cancel, { once: true });
-  try {
-    image.src = url;
-    await image.decode();
-    signal.throwIfAborted();
-    return image;
-  } finally {
-    signal.removeEventListener("abort", cancel);
-  }
-}
+import { liveCamera, loadTexture } from "./live-camera.js";
 
 function LiveCaption({ shot }: { shot: Shot }) {
   const band = useRef<HTMLDivElement>(null);
