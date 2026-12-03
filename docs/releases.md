@@ -8,7 +8,16 @@ The process mirrors [`simple-post/core`](https://github.com/simple-post/core/blo
 
 The root is a private npm workspace. The three release artifacts are `@simple-post/video-core`, `@simple-post/video-editor` and the existing CLI `@simple-post/video`. The library packages and CLI share a version. The CLI keeps the `simple-video` executable name.
 
-Configure the repository's `release.yml` OIDC trusted publisher for each package. New npm package names may need maintainer bootstrap before trusted publishing is available. Perform that setup for the two libraries before the first release tag. The existing CLI has its own publisher configuration. [npm trusted publishers](https://docs.npmjs.com/trusted-publishers/)
+For a new package name, publish its first public version from the CI-tested tarball with a maintainer account. Once that version is visible on npm, configure its publisher. Replace `PACKAGE` with its scoped name.
+
+```sh
+npm trust github PACKAGE --repo simple-post/simple-video --file release.yml --allow-publish --yes
+npm trust list PACKAGE
+```
+
+Release a new version through CI within two days to activate the trusted publisher. For an existing package with an active publisher, start with the version bump below. [npm trusted publisher activation](https://docs.npmjs.com/trusted-publishers/#trusted-publisher-configuration-expiry)
+
+A staged version reserves its version number. If the intended first version is already staged, approve that tested tarball on npm, then configure the publisher on the public package. Rejecting a new package’s only staged version can remove its placeholder and its publisher settings.
 
 1. Update all three package versions, the exact internal core dependency in the CLI and editor, and the playground's three workspace dependency versions. Run `npm install --package-lock-only`, update the changelog and run `npm run release:check`. Commit the updated manifests, lockfile and changelog.
 2. Push the reviewed release commit to main and tag it `video-v<version>`. Prereleases such as `video-v1.1.0-beta.1` select the corresponding dist-tag.

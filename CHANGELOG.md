@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.1 — 2026-12-03
+
+- Release the core, React editor and CLI together through GitHub Actions. Document npm’s first-publish and trusted publisher activation steps for new package names.
+
 ## 1.1.0 — 2026-12-02
 
 - Published the React editor and shared project model as separate npm packages. The CLI exposes the native renderer at `@simple-post/video/renderer`.
