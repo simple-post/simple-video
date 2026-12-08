@@ -175,24 +175,31 @@ export async function renderInBrowser(
   signal.throwIfAborted();
   const project = videoProjectSchema.parse(input);
   const frames = totalFrames(project);
-  const size = videoDimensions(project.aspectRatio, profile);
+  let size = videoDimensions(project.aspectRatio, profile);
+  if (profile === "preview")
+    size = { width: size.width * 2, height: size.height * 2 };
   const encoding: VideoEncodingConfig = {
     codec: "avc",
     quality: new Quality({
-      bitrate: profile === "preview" ? 1_500_000 : 8_000_000,
+      bitrate: profile === "preview" ? 4_000_000 : 8_000_000,
     }),
     latencyMode: "quality",
   };
-  if (
-    !(await canEncodeVideo("avc", {
-      ...size,
+  const canEncode = (dimensions: typeof size) =>
+    canEncodeVideo("avc", {
+      ...dimensions,
       frameRate: FPS,
       quality: encoding.quality,
-    }))
-  ) {
-    throw Error(
-      "H.264 encoding is unavailable in this browser at the selected resolution.",
-    );
+    });
+  if (!(await canEncode(size))) {
+    if (profile === "preview") {
+      size = videoDimensions(project.aspectRatio, profile);
+      encoding.quality = new Quality({ bitrate: 1_500_000 });
+    }
+    if (profile !== "preview" || !(await canEncode(size)))
+      throw Error(
+        "H.264 encoding is unavailable in this browser at the selected resolution.",
+      );
   }
   signal.throwIfAborted();
   if (!prepareDepth && project.shots.some((shot) => shot.direction !== "still"))

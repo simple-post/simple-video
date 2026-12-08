@@ -383,6 +383,51 @@
   opacity: 0;
   pointer-events: none;
 }
+.sv-preview-loading {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 0.6rem;
+  padding: 1rem;
+  background: #0008;
+  color: white;
+  font-size: 0.875rem;
+  text-align: center;
+  pointer-events: none;
+}
+.sv-preview-loading svg {
+  width: 1.5rem;
+  height: 1.5rem;
+  animation: sv-preview-spin 0.9s linear infinite;
+}
+@keyframes sv-preview-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sv-preview-loading svg {
+    animation: none;
+  }
+}
+.sv-editor .sv-preview-fullscreen {
+  position: absolute;
+  z-index: 2;
+  inset-block-start: 0.5rem;
+  inset-inline-end: 0.5rem;
+  padding: 0;
+  width: 2.25rem;
+}
+.sv-editor .sv-monitor:fullscreen {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  background: black;
+}
 .sv-empty {
   display: flex;
   align-items: center;
@@ -628,6 +673,19 @@
 }
 .sv-mobile-nav {
   display: none;
+}
+.sv-inspector-tabs {
+  display: none;
+}
+@container sv-editor (min-width: 761px) {
+  .sv-inspector-tabs {
+    display: flex;
+    margin-bottom: 0.6rem;
+  }
+  .sv-layout[data-panel="audio"] [data-audio-tabs] .sv-shot-settings,
+  .sv-layout:not([data-panel="audio"]) [data-audio-tabs] .sv-audio-settings {
+    display: none;
+  }
 }
 .sv-storyboard .sv-viewhead {
   flex-wrap: wrap;

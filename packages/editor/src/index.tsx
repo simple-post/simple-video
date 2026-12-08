@@ -54,6 +54,14 @@ export type RenderVideo = (
 ) => Promise<VideoResult>;
 export type RenderEngine = "browser" | "backend";
 export type RenderMode = RenderEngine | "both";
+
+type BrowserRenderer = typeof import("./browser-renderer.js").renderInBrowser;
+
+export async function renderInBrowser(...args: Parameters<BrowserRenderer>) {
+  const renderer = await import("./browser-renderer.js");
+  return renderer.renderInBrowser(...args);
+}
+
 export interface VideoHost {
   render?: RenderVideo;
   /** URL of the grayscale depth image, aligned to the full photo, white nearest. */
@@ -63,6 +71,7 @@ export interface VideoHost {
     onProgress: (message: string) => void,
   ): Promise<string>;
   upload?(file: File): Promise<EditorAsset>;
+  uploadAudio?(file: File): Promise<EditorAsset>;
   narrate?(input: Speech): Promise<EditorAsset>;
 }
 const defaultProjectName = createEmptyProject().name;
@@ -335,13 +344,13 @@ export function VideoEditor({
     });
   }
   async function audioFile(kind: "music" | "voiceover", file: File) {
-    if (!host.upload) return;
+    if (!host.uploadAudio && !host.upload) return;
     setUploading(true);
     try {
       addTrack(
         kind,
-        await host.upload(file),
-        kind === "music" ? file.name : undefined,
+        await (host.uploadAudio ? host.uploadAudio(file) : host.upload!(file)),
+        kind === "music" ? file.name.slice(0, 300) : undefined,
       );
     } catch (e) {
       setError((e as Error).message);
@@ -499,14 +508,14 @@ export function VideoEditor({
             )}
           </>
         ) : null}
-        {host.upload && (
+        {(host.uploadAudio || host.upload) && (
           <label className="sv-file">
             <Upload aria-hidden="true" />
             {track ? "Replace audio" : "Choose audio file"}
             <input
               aria-label={"Upload " + title.toLowerCase()}
               type="file"
-              accept="audio/*"
+              accept="audio/*,.wav,.mp3,.m4a"
               disabled={uploading}
               onChange={(e) => {
                 const f = e.target.files?.[0];
@@ -864,7 +873,32 @@ export function VideoEditor({
             )}
           </section>
         </section>
-        <aside>
+        <aside data-audio-tabs={!!host.uploadAudio || undefined}>
+          {host.uploadAudio && (
+            <div
+              className="sv-tabs sv-inspector-tabs"
+              role="group"
+              aria-label="Editing panels"
+            >
+              <button
+                type="button"
+                aria-pressed={panel !== "audio"}
+                aria-controls={panelId + "shot"}
+                onClick={() => setMobilePanel(shot ? "shot" : "storyboard")}
+              >
+                Shot settings
+              </button>
+              <button
+                type="button"
+                aria-pressed={panel === "audio"}
+                aria-controls={panelId + "audio"}
+                onClick={() => setMobilePanel("audio")}
+              >
+                <Music2 aria-hidden="true" />
+                Audio
+              </button>
+            </div>
+          )}
           <section
             className="sv-shot-settings"
             id={panelId + "shot"}

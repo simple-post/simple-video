@@ -1,4 +1,4 @@
-import { Play } from "lucide-react";
+import { LoaderCircle, Maximize, Minimize, Play } from "lucide-react";
 import {
   useEffect,
   useRef,
@@ -57,6 +57,16 @@ export function EditorPreview({
   const [attempt, retry] = useState(0);
   const player = useRef<HTMLVideoElement>(null);
   const pendingPlayer = useRef<HTMLVideoElement>(null);
+  const monitor = useRef<HTMLDivElement>(null);
+  const [canFullscreen, setCanFullscreen] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
+  useEffect(() => {
+    setCanFullscreen(document.fullscreenEnabled);
+    const sync = () =>
+      setFullscreen(document.fullscreenElement === monitor.current);
+    document.addEventListener("fullscreenchange", sync);
+    return () => document.removeEventListener("fullscreenchange", sync);
+  }, []);
   const owned = useRef(new Set<VideoResult>());
   useEffect(() => {
     const results = owned.current;
@@ -96,6 +106,18 @@ export function EditorPreview({
       ? rendered
       : undefined;
   const error = failure?.revision === revision ? failure.message : undefined;
+  const preparing =
+    project &&
+    !editing &&
+    !error &&
+    (live.enabled
+      ? !live.ready && live.status
+      : !deferRender &&
+        shown?.revision !== revision &&
+        (!incoming || waitingForPlay !== incoming.revision) &&
+        (progress?.revision === revision
+          ? progress.message
+          : "Rendering preview…"));
 
   useEffect(() => {
     if (editing) {
@@ -172,6 +194,7 @@ export function EditorPreview({
   return (
     <>
       <div
+        ref={monitor}
         className="sv-monitor"
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
@@ -314,9 +337,39 @@ export function EditorPreview({
                   <Play aria-hidden="true" fill="currentColor" />
                 </button>
               )}
+            {preparing && (
+              <div
+                className="sv-preview-loading"
+                role="status"
+                aria-atomic="true"
+              >
+                <LoaderCircle aria-hidden="true" />
+                <span>{preparing}</span>
+              </div>
+            )}
           </div>
         ) : (
           children
+        )}
+        {project && canFullscreen && !editing && (
+          <button
+            type="button"
+            className="sv-preview-fullscreen"
+            aria-label={fullscreen ? "Exit fullscreen" : "Fullscreen preview"}
+            title={fullscreen ? "Exit fullscreen" : "Fullscreen preview"}
+            onClick={() => {
+              const change = fullscreen
+                ? document.exitFullscreen()
+                : monitor.current?.requestFullscreen();
+              void change?.catch(() => {});
+            }}
+          >
+            {fullscreen ? (
+              <Minimize aria-hidden="true" />
+            ) : (
+              <Maximize aria-hidden="true" />
+            )}
+          </button>
         )}
       </div>
       {live.controls}
@@ -339,7 +392,7 @@ export function EditorPreview({
           </div>
         </div>
       )}
-      <div className="sv-status" aria-live="polite">
+      <div className="sv-status">
         <span>
           {editing
             ? "Adjusting crop"
@@ -351,11 +404,9 @@ export function EditorPreview({
                   ? "Preview unavailable"
                   : shown?.revision === revision
                     ? "Ready to play"
-                    : progress?.revision === revision
-                      ? progress.message
-                      : shown
-                        ? "Updating preview…"
-                        : "Rendering preview…"}
+                    : shown
+                      ? "Updating preview…"
+                      : "Rendering preview…"}
         </span>
         {live.failure && !editing && (
           <span>Rendered preview · {live.failure}</span>

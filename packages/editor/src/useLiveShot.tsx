@@ -179,6 +179,7 @@ export function useLiveShot(
     enabled,
     failure,
     photoReady,
+    ready,
     status: !photoReady
       ? "Loading photo for live preview"
       : !ready
