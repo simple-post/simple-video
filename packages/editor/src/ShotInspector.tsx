@@ -81,21 +81,16 @@ function MotionAmount({
   );
 }
 
-export function ShotInspector({
+type ShotControls = { shot: Shot; patch: (changes: Partial<Shot>) => void };
+
+export function ShotFraming({
   shot,
+  patch,
   editingCrop,
   toggleCrop,
-  patch,
-  applyToAll,
-}: {
-  shot: Shot;
-  editingCrop: boolean;
-  toggleCrop?: () => void;
-  patch: (changes: Partial<Shot>) => void;
-  applyToAll: () => void;
-}) {
+}: ShotControls & { editingCrop: boolean; toggleCrop?: () => void }) {
   return (
-    <section className="sv-inspect">
+    <>
       <div className="sv-framing-controls">
         <label>
           Framing
@@ -144,101 +139,118 @@ export function ShotInspector({
           <span aria-hidden="true">s</span>
         </span>
       </label>
-      <fieldset className="sv-motion">
-        <legend>Camera motion</legend>
-        <div className="sv-parallax-direction">
-          <label>
-            Parallax direction
-            <select
-              value={shot.direction}
-              onChange={(event) =>
-                patch({ direction: event.target.value as Shot["direction"] })
-              }
-            >
-              {directions.map((direction) => (
-                <option key={direction} value={direction}>
-                  {labels[direction]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <DepthInfo />
-        </div>
-        {shot.direction !== "still" && (
-          <label>
-            Parallax intensity <span>{shot.intensity.toFixed(3)}</span>
-            <input
-              type="range"
-              min=".01"
-              max=".5"
-              step=".005"
-              value={shot.intensity}
-              onChange={(event) =>
-                patch({ intensity: Number(event.target.value) })
-              }
-            />
-          </label>
-        )}
-        <div className="sv-motion-pair">
-          <label>
-            Zoom
-            <select
-              value={shot.zoom?.direction ?? "off"}
-              onChange={(e) =>
-                patch({
-                  zoom: {
-                    direction: e.target.value as NonNullable<
-                      Shot["zoom"]
-                    >["direction"],
-                    amount: shot.zoom?.amount ?? 0.15,
-                  },
-                })
-              }
-            >
-              <option value="off">Off</option>
-              <option value="in">Zoom in</option>
-              <option value="out">Zoom out</option>
-            </select>
-          </label>
-          <label>
-            Pan
-            <select
-              value={shot.pan?.direction ?? "off"}
-              onChange={(e) =>
-                patch({
-                  pan: {
-                    direction: e.target.value as NonNullable<
-                      Shot["pan"]
-                    >["direction"],
-                    amount: shot.pan?.amount ?? 0.15,
-                  },
-                })
-              }
-            >
-              <option value="off">Off</option>
-              <option value="left">Left</option>
-              <option value="right">Right</option>
-              <option value="up">Up</option>
-              <option value="down">Down</option>
-            </select>
-          </label>
-        </div>
-        {shot.zoom && shot.zoom.direction !== "off" && (
-          <MotionAmount
-            label="Zoom amount"
-            value={shot.zoom.amount}
-            change={(amount) => patch({ zoom: { ...shot.zoom!, amount } })}
+    </>
+  );
+}
+
+export function ShotMotion({
+  shot,
+  patch,
+  applyToAll,
+}: ShotControls & { applyToAll: () => void }) {
+  return (
+    <>
+      <div className="sv-parallax-direction">
+        <label>
+          Parallax direction
+          <select
+            value={shot.direction}
+            onChange={(event) =>
+              patch({ direction: event.target.value as Shot["direction"] })
+            }
+          >
+            {directions.map((direction) => (
+              <option key={direction} value={direction}>
+                {labels[direction]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <DepthInfo />
+      </div>
+      {shot.direction !== "still" && (
+        <label>
+          Parallax intensity <span>{shot.intensity.toFixed(3)}</span>
+          <input
+            type="range"
+            min=".01"
+            max=".5"
+            step=".005"
+            value={shot.intensity}
+            onChange={(event) =>
+              patch({ intensity: Number(event.target.value) })
+            }
           />
-        )}
-        {shot.pan && shot.pan.direction !== "off" && (
-          <MotionAmount
-            label="Pan distance"
-            value={shot.pan.amount}
-            change={(amount) => patch({ pan: { ...shot.pan!, amount } })}
-          />
-        )}
-      </fieldset>
-      <button onClick={applyToAll}>Apply timing and motion to all</button>
+        </label>
+      )}
+      <div className="sv-motion-pair">
+        <label>
+          Zoom
+          <select
+            value={shot.zoom?.direction ?? "off"}
+            onChange={(e) =>
+              patch({
+                zoom: {
+                  direction: e.target.value as NonNullable<
+                    Shot["zoom"]
+                  >["direction"],
+                  amount: shot.zoom?.amount ?? 0.15,
+                },
+              })
+            }
+          >
+            <option value="off">Off</option>
+            <option value="in">Zoom in</option>
+            <option value="out">Zoom out</option>
+          </select>
+        </label>
+        <label>
+          Pan
+          <select
+            value={shot.pan?.direction ?? "off"}
+            onChange={(e) =>
+              patch({
+                pan: {
+                  direction: e.target.value as NonNullable<
+                    Shot["pan"]
+                  >["direction"],
+                  amount: shot.pan?.amount ?? 0.15,
+                },
+              })
+            }
+          >
+            <option value="off">Off</option>
+            <option value="left">Left</option>
+            <option value="right">Right</option>
+            <option value="up">Up</option>
+            <option value="down">Down</option>
+          </select>
+        </label>
+      </div>
+      {shot.zoom && shot.zoom.direction !== "off" && (
+        <MotionAmount
+          label="Zoom amount"
+          value={shot.zoom.amount}
+          change={(amount) => patch({ zoom: { ...shot.zoom!, amount } })}
+        />
+      )}
+      {shot.pan && shot.pan.direction !== "off" && (
+        <MotionAmount
+          label="Pan distance"
+          value={shot.pan.amount}
+          change={(amount) => patch({ pan: { ...shot.pan!, amount } })}
+        />
+      )}
+      <button type="button" onClick={applyToAll}>
+        Apply timing and motion to all
+      </button>
+    </>
+  );
+}
+
+export function ShotText({ shot, patch }: ShotControls) {
+  return (
+    <>
       <label>
         Text overlay
         <textarea
@@ -279,6 +291,6 @@ export function ShotInspector({
           </select>
         </label>
       </div>
-    </section>
+    </>
   );
 }

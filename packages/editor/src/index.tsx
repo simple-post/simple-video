@@ -1,12 +1,18 @@
 "use client";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import {
+  ChevronDown,
   Clapperboard,
   Download,
   FileVideo,
   ImagePlus,
-  Mic,
-  Music2,
   Pencil,
   Plus,
   SlidersHorizontal,
@@ -31,7 +37,7 @@ import {
 } from "@simple-post/video-core";
 
 import { EditorPreview } from "./EditorPreview.js";
-import { ShotInspector } from "./ShotInspector.js";
+import { ShotFraming, ShotMotion, ShotText } from "./ShotInspector.js";
 export type EditorAsset = {
   id: string;
   name: string;
@@ -120,6 +126,47 @@ export function VideoPlayer({
     <img src={poster} alt="Selected photo" />
   ) : null;
 }
+type SettingsPanel = "framing" | "motion" | "text" | "music" | "voiceover";
+
+function SettingsSection({
+  id,
+  title,
+  expanded,
+  toggle,
+  children,
+}: {
+  id: string;
+  title: string;
+  expanded: boolean;
+  toggle: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <div className="sv-settings-section">
+      <h3>
+        <button
+          type="button"
+          id={id + "-toggle"}
+          aria-controls={id}
+          aria-expanded={expanded}
+          onClick={toggle}
+        >
+          {title}
+          <ChevronDown aria-hidden="true" />
+        </button>
+      </h3>
+      <section
+        id={id}
+        aria-labelledby={id + "-toggle"}
+        className="sv-inspect sv-settings-body"
+        hidden={!expanded}
+      >
+        {children}
+      </section>
+    </div>
+  );
+}
+
 export function VideoEditor({
   value,
   assets,
@@ -132,19 +179,15 @@ export function VideoEditor({
   defaultRenderEngine = "backend",
 }: VideoEditorProps) {
   const canImportPhotos = Boolean(host.importPhotos || host.upload);
-  const hasAudio = Boolean(
-    host.uploadAudio ||
-    host.upload ||
-    host.narrate ||
-    musicLibrary.length ||
-    value.music ||
-    value.voiceover,
-  );
+  const supportsAudioUpload = Boolean(host.uploadAudio || host.upload);
   const nameId = useId();
   const panelId = useId();
-  const [mobilePanel, setMobilePanel] = useState<
-    "storyboard" | "shot" | "audio"
-  >("storyboard");
+  const [mobilePanel, setMobilePanel] = useState<"storyboard" | "settings">(
+    "storyboard",
+  );
+  const [openSettings, setOpenSettings] = useState<SettingsPanel | null>(
+    "framing",
+  );
   const layout = useRef<HTMLElement>(null);
   const timeline = useRef<HTMLDivElement>(null);
   const [importStatus, setImportStatus] = useState("");
@@ -196,7 +239,16 @@ export function VideoEditor({
   const drag = useRef<string | null>(null);
   const shot = value.shots.find((s) => s.id === selected) ?? value.shots[0];
   const index = value.shots.findIndex((s) => s.id === shot?.id);
-  const panel = mobilePanel === "shot" && !shot ? "storyboard" : mobilePanel;
+  const panel = mobilePanel;
+  const settings =
+    !shot && (openSettings === "motion" || openSettings === "text")
+      ? "framing"
+      : openSettings;
+  const settingsProps = (section: SettingsPanel) => ({
+    id: panelId + section,
+    expanded: settings === section,
+    toggle: () => setOpenSettings(settings === section ? null : section),
+  });
   useEffect(() => {
     const strip = timeline.current;
     const selectedButton = strip?.children[index];
@@ -436,15 +488,7 @@ export function VideoEditor({
     const update = (patch: Partial<Track>) =>
       track && change({ ...value, [kind]: { ...track, ...patch } });
     return (
-      <section className="sv-inspect">
-        <h3>
-          {kind === "music" ? (
-            <Music2 aria-hidden="true" />
-          ) : (
-            <Mic aria-hidden="true" />
-          )}
-          {title}
-        </h3>
+      <>
         {kind === "music" && musicLibrary.length > 0 && (
           <label>
             Music library
@@ -548,7 +592,7 @@ export function VideoEditor({
             />
           </label>
         )}
-      </section>
+      </>
     );
   }
   return (
@@ -579,22 +623,6 @@ export function VideoEditor({
           </div>
         </div>
         <div className="sv-actions">
-          {hasAudio && (
-            <button
-              type="button"
-              className="sv-audio-toggle"
-              aria-controls={panelId + "audio"}
-              aria-pressed={panel === "audio"}
-              onClick={() =>
-                setMobilePanel(
-                  panel === "audio" ? (shot ? "shot" : "storyboard") : "audio",
-                )
-              }
-            >
-              <Music2 aria-hidden="true" />
-              Music &amp; voiceover
-            </button>
-          )}
           {renderMode === "both" && host.render && (
             <select
               aria-label="Render engine"
@@ -665,25 +693,6 @@ export function VideoEditor({
           <div className="sv-preview-region">
             <div className="sv-viewhead sv-preview-head">
               <h2 className="sv-section-title">Preview</h2>
-              <label className="sv-ratio">
-                <span>Aspect ratio</span>
-                <select
-                  aria-label="Aspect ratio"
-                  value={ratio}
-                  onChange={(e) =>
-                    change({
-                      ...value,
-                      aspectRatio: e.target.value as AspectRatio,
-                    })
-                  }
-                >
-                  {aspectRatios.map((ratio) => (
-                    <option key={ratio} value={ratio}>
-                      {ratio}
-                    </option>
-                  ))}
-                </select>
-              </label>
               {shot && (
                 <div className="sv-tabs">
                   <button
@@ -756,13 +765,12 @@ export function VideoEditor({
               {(
                 [
                   ["storyboard", "Storyboard", Clapperboard],
-                  ["shot", "Shot settings", SlidersHorizontal],
+                  ["settings", "Settings", SlidersHorizontal],
                 ] as const
               ).map(([key, label, Icon]) => (
                 <button
                   key={key}
                   type="button"
-                  disabled={key === "shot" && !shot}
                   aria-pressed={panel === key}
                   aria-controls={panelId + key}
                   onClick={() => {
@@ -911,22 +919,40 @@ export function VideoEditor({
             )}
           </section>
         </section>
-        <aside>
-          <section
-            className="sv-shot-settings"
-            id={panelId + "shot"}
-            aria-label="Shot settings"
+        <aside id={panelId + "settings"} aria-label="Video settings">
+          <div className="sv-viewhead">
+            <h2 className="sv-section-title">Settings</h2>
+            {shot && (
+              <small>
+                {index + 1} of {value.shots.length}
+              </small>
+            )}
+          </div>
+          <SettingsSection
+            title="Framing & timing"
+            {...settingsProps("framing")}
           >
-            <div className="sv-viewhead">
-              <h2 className="sv-section-title">Shot settings</h2>
-              {shot && (
-                <small>
-                  {index + 1} of {value.shots.length}
-                </small>
-              )}
-            </div>
-            {shot ? (
-              <ShotInspector
+            <label>
+              <span>Aspect ratio</span>
+              <select
+                aria-label="Aspect ratio"
+                value={ratio}
+                onChange={(e) =>
+                  change({
+                    ...value,
+                    aspectRatio: e.target.value as AspectRatio,
+                  })
+                }
+              >
+                {aspectRatios.map((ratio) => (
+                  <option key={ratio} value={ratio}>
+                    {ratio}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {shot && (
+              <ShotFraming
                 shot={shot}
                 patch={patch}
                 editingCrop={editingCrop}
@@ -935,69 +961,82 @@ export function VideoEditor({
                     ? () => setMode(editingCrop ? "photo" : "crop")
                     : undefined
                 }
-                applyToAll={() =>
-                  change({
-                    ...value,
-                    shots: value.shots.map((s) => ({
-                      ...s,
-                      frames: shot.frames,
-                      direction: shot.direction,
-                      intensity: shot.intensity,
-                      zoom: shot.zoom,
-                      pan: shot.pan,
-                      fit: shot.fit,
-                    })),
-                  })
-                }
               />
-            ) : (
-              <p className="sv-hint">
-                <SlidersHorizontal aria-hidden="true" />
-                Add a photo to edit its timing and motion.
-              </p>
             )}
-          </section>
-          <section
-            className="sv-audio-settings"
-            id={panelId + "audio"}
-            aria-label="Music and voiceover"
-          >
-            {trackControls("music", "Music")}
-            {trackControls("voiceover", "Voiceover")}
-            {host.narrate && (
-              <details className="sv-inspect">
-                <summary>Generate AI voiceover</summary>
-                <label>
-                  Script
-                  <textarea
-                    value={script}
-                    maxLength={2000}
-                    onChange={(e) => setScript(e.target.value)}
-                  />
-                </label>
-                <label>
-                  Voice
-                  <select
-                    value={voice}
-                    onChange={(e) =>
-                      setVoice(e.target.value as Speech["voice"])
-                    }
+          </SettingsSection>
+          {shot && (
+            <>
+              <SettingsSection
+                title="Camera motion"
+                {...settingsProps("motion")}
+              >
+                <ShotMotion
+                  shot={shot}
+                  patch={patch}
+                  applyToAll={() =>
+                    change({
+                      ...value,
+                      shots: value.shots.map((s) => ({
+                        ...s,
+                        frames: shot.frames,
+                        direction: shot.direction,
+                        intensity: shot.intensity,
+                        zoom: shot.zoom,
+                        pan: shot.pan,
+                        fit: shot.fit,
+                      })),
+                    })
+                  }
+                />
+              </SettingsSection>
+              <SettingsSection title="Text overlay" {...settingsProps("text")}>
+                <ShotText shot={shot} patch={patch} />
+              </SettingsSection>
+            </>
+          )}
+          {(supportsAudioUpload || musicLibrary.length > 0 || value.music) && (
+            <SettingsSection title="Music" {...settingsProps("music")}>
+              {trackControls("music", "Music")}
+            </SettingsSection>
+          )}
+          {(supportsAudioUpload || host.narrate || value.voiceover) && (
+            <SettingsSection title="Voiceover" {...settingsProps("voiceover")}>
+              {trackControls("voiceover", "Voiceover")}
+              {host.narrate && (
+                <details className="sv-inspect">
+                  <summary>Generate AI voiceover</summary>
+                  <label>
+                    Script
+                    <textarea
+                      value={script}
+                      maxLength={2000}
+                      onChange={(e) => setScript(e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    Voice
+                    <select
+                      value={voice}
+                      onChange={(e) =>
+                        setVoice(e.target.value as Speech["voice"])
+                      }
+                    >
+                      {voices.map((v) => (
+                        <option key={v}>{v}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <p>Uses your OpenAI API key. The voice is AI-generated.</p>
+                  <button
+                    disabled={uploading || !script.trim()}
+                    onClick={() => void speak()}
                   >
-                    {voices.map((v) => (
-                      <option key={v}>{v}</option>
-                    ))}
-                  </select>
-                </label>
-                <p>Uses your OpenAI API key. The voice is AI-generated.</p>
-                <button
-                  disabled={uploading || !script.trim()}
-                  onClick={() => void speak()}
-                >
-                  {uploading ? "Working…" : "Generate voiceover"}
-                </button>
-              </details>
-            )}
-          </section>
+                    {uploading ? "Working…" : "Generate voiceover"}
+                  </button>
+                </details>
+              )}
+            </SettingsSection>
+          )}
         </aside>
       </main>
     </div>

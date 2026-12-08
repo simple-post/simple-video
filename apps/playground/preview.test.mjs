@@ -37,6 +37,22 @@ async function openStudio(t, options, backend = {}) {
   return { page, url, root, server };
 }
 
+async function showSettings(page, title) {
+  const view = page
+    .getByRole("group", { name: "Editing panels" })
+    .getByRole("button", { name: "Settings" });
+  if (
+    (await view.isVisible()) &&
+    (await view.getAttribute("aria-pressed")) !== "true"
+  )
+    await view.click();
+  const panel = page
+    .getByRole("complementary", { name: "Video settings" })
+    .getByRole("button", { name: title, exact: true });
+  if ((await panel.getAttribute("aria-expanded")) !== "true")
+    await panel.click();
+}
+
 // These tests exercise the rendered-preview fallback on devices without WebGL.
 async function disableWebGL(page) {
   await page.addInitScript(() => {
@@ -126,8 +142,10 @@ test(
       render.resolve();
       media.resolve();
     });
-
-    await page.getByLabel("Framing").selectOption("contain");
+    await showSettings(page, "Framing & timing");
+    await page
+      .getByRole("combobox", { name: /^Framing/ })
+      .selectOption("contain");
     await page.getByText("Updating preview…").waitFor();
     async function assertOriginalFrame() {
       assert.equal(await photo.count(), 0);
@@ -145,8 +163,28 @@ test(
     assert.ok(
       Math.abs((await player.evaluate((el) => el.currentTime)) - 1.5) < 1 / 30,
     );
-
+    await showSettings(page, "Framing & timing");
     const duration = page.getByLabel("Duration (seconds)");
+    assert.deepEqual(
+      await duration.evaluate((field) => {
+        const row = field.closest("label");
+        const caption = document.createRange();
+        caption.selectNodeContents(row.firstChild);
+        const labelBox = caption.getBoundingClientRect();
+        const fieldBox = field.getBoundingClientRect();
+        const difference = Math.abs(
+          labelBox.top +
+            labelBox.height / 2 -
+            fieldBox.top -
+            fieldBox.height / 2,
+        );
+        return {
+          display: getComputedStyle(row).display,
+          centered: difference <= 2,
+        };
+      }),
+      { display: "flex", centered: true },
+    );
     await duration.fill("1");
     await duration.press("Enter");
     await ready.waitFor();
@@ -167,7 +205,8 @@ test(
       el.playbackRate = 0.25;
       await el.play();
     });
-    await page.getByLabel("Text overlay").fill("Revised");
+    await showSettings(page, "Text overlay");
+    await page.getByPlaceholder("Add a caption").fill("Revised");
     assert.equal(
       await page
         .getByRole("button", { name: "Full cut", exact: true })
@@ -195,7 +234,8 @@ test(
         }),
       { times: 1 },
     );
-    await page.getByLabel("Text overlay").fill("Final");
+    await showSettings(page, "Text overlay");
+    await page.getByPlaceholder("Add a caption").fill("Final");
     await page.getByRole("button", { name: "Retry preview" }).waitFor();
     assert.equal(await player.getAttribute("src"), fullCut);
     assert.equal(await photo.count(), 0);
@@ -250,7 +290,7 @@ test(
     await ratio.selectOption("1:1");
     await page.getByRole("button", { name: "Full cut", exact: true }).click();
     await page
-      .getByRole("region", { name: "Shot settings" })
+      .getByRole("region", { name: "Framing & timing" })
       .getByRole("button", { name: "Adjust crop" })
       .click();
     assert.equal(
@@ -369,6 +409,7 @@ test(
     }
 
     await page.setViewportSize({ width: 390, height: 820 });
+    await showSettings(page, "Framing & timing");
     await ratio.selectOption("16:9");
     await page.getByRole("button", { name: "Full cut", exact: true }).click();
     await ready.waitFor();
@@ -377,11 +418,10 @@ test(
     assert.ok(
       wide.width < 390 && Math.abs(wide.width / wide.height - 16 / 9) < 0.01,
     );
+    await showSettings(page, "Framing & timing");
     await page
-      .getByRole("group", { name: "Editing panels" })
-      .getByRole("button", { name: "Shot settings" })
-      .click();
-    await page.getByLabel("Framing").selectOption("contain");
+      .getByRole("combobox", { name: /^Framing/ })
+      .selectOption("contain");
     assert.equal(
       await page.getByRole("button", { name: "Adjust crop" }).count(),
       0,
@@ -428,6 +468,7 @@ test(
       }),
     );
     await page.goto(url);
+    await showSettings(page, "Camera motion");
     await page.getByLabel("Parallax direction").selectOption("left");
     await page
       .getByRole("combobox", { name: "Zoom", exact: true })
@@ -456,12 +497,14 @@ test(
         .inputValue(),
       "down",
     );
+    await showSettings(page, "Camera motion");
     await page.getByLabel("Parallax direction").selectOption("still");
     await page
       .getByRole("combobox", { name: "Zoom", exact: true })
       .selectOption("off");
     await page.reload();
     await page.getByRole("button", { name: "Select shot 2" }).click();
+    await showSettings(page, "Camera motion");
     assert.equal(
       await page
         .getByRole("combobox", { name: "Zoom", exact: true })
@@ -502,15 +545,18 @@ test(
       { name: "two.jpg", mimeType: "image/jpeg", buffer: bytes },
     ]);
     const tools = page.getByRole("group", { name: "Editing panels" });
-    await tools.getByRole("button", { name: "Shot settings" }).tap();
+    await tools.getByRole("button", { name: "Settings" }).tap();
+    await showSettings(page, "Camera motion");
     await page.getByLabel("Parallax direction").selectOption("still");
     assert.equal(
       await page.getByRole("button", { name: "1s", exact: true }).count(),
       0,
     );
+    await showSettings(page, "Framing & timing");
     const duration = page.getByLabel("Duration (seconds)");
     await duration.fill("1");
     await duration.press("Enter");
+    await showSettings(page, "Camera motion");
     await page.getByRole("button", { name: "About parallax depth maps" }).tap();
     await page
       .getByRole("tooltip")
@@ -518,8 +564,22 @@ test(
         exact: false,
       })
       .waitFor();
-    await page.getByLabel("Text overlay").fill("Take a closer look");
+    await showSettings(page, "Text overlay");
+    await page.getByPlaceholder("Add a caption").fill("Take a closer look");
     await page.getByLabel("Text style").selectOption("card");
+    assert.equal(
+      await page
+        .getByRole("button", { name: "Camera motion" })
+        .getAttribute("aria-expanded"),
+      "false",
+    );
+    assert.equal(
+      await page
+        .getByRole("button", { name: "Text overlay" })
+        .getAttribute("aria-expanded"),
+      "true",
+    );
+    await showSettings(page, "Camera motion");
     await page
       .getByRole("combobox", { name: "Zoom", exact: true })
       .selectOption("out");
@@ -538,9 +598,9 @@ test(
       await page.locator(".sv-timeline img").first().getAttribute("src"),
       /thumbnail=1$/,
     );
-    await tools.getByRole("button", { name: "Shot settings" }).tap();
+    await showSettings(page, "Framing & timing");
     await page
-      .getByRole("region", { name: "Shot settings" })
+      .getByRole("region", { name: "Framing & timing" })
       .getByRole("button", { name: "Adjust crop" })
       .tap();
     const crop = page.getByRole("group", { name: "Reposition photo" });
@@ -561,7 +621,7 @@ test(
         .evaluate((img) => parseFloat(img.style.objectPosition) > 50),
     );
     await page.getByRole("button", { name: "Done", exact: true }).tap();
-    await page.getByRole("button", { name: "Music & voiceover" }).tap();
+    await showSettings(page, "Music");
     await page.getByLabel("Music library").selectOption({ index: 1 });
     await page.getByRole("button", { name: "Full cut", exact: true }).tap();
     await page.getByText("Ready to play", { exact: true }).waitFor();
@@ -731,10 +791,11 @@ test(
     const handle = await canvas.elementHandle();
     assert.ok(await canvas.evaluate((c) => c.width > c.clientWidth));
     const tools = page.getByRole("group", { name: "Editing panels" });
-    await tools.getByRole("button", { name: "Shot settings" }).tap();
+    await tools.getByRole("button", { name: "Settings" }).tap();
     const scrub = page.getByRole("slider", { name: "Shot playhead" });
     await scrub.fill("54");
     const before = await canvas.screenshot();
+    await showSettings(page, "Camera motion");
     await page.getByLabel("Parallax direction").selectOption("left");
     assert.notDeepEqual(await canvas.screenshot(), before);
     await page
@@ -743,9 +804,13 @@ test(
     await page
       .getByRole("combobox", { name: "Pan", exact: true })
       .selectOption("up");
-    await page.getByLabel("Text overlay").fill("Live caption");
+    await showSettings(page, "Text overlay");
+    await page.getByPlaceholder("Add a caption").fill("Live caption");
     await page.locator(".sv-live-caption").getByText("Live caption").waitFor();
-    await page.getByLabel("Framing").selectOption("contain");
+    await showSettings(page, "Framing & timing");
+    await page
+      .getByRole("combobox", { name: /^Framing/ })
+      .selectOption("contain");
     await page.getByLabel("Aspect ratio").selectOption("16:9");
     assert.ok(await canvas.evaluate((el, old) => el === old, handle));
     assert.equal(await scrub.inputValue(), "54");
@@ -753,9 +818,11 @@ test(
       await page.getByRole("button", { name: "1s", exact: true }).count(),
       0,
     );
+    await showSettings(page, "Framing & timing");
     const duration = page.getByLabel("Duration (seconds)");
     await duration.fill("1");
     await duration.press("Enter");
+    await showSettings(page, "Camera motion");
     await page.getByRole("button", { name: "About parallax depth maps" }).tap();
     await page
       .getByRole("tooltip")
@@ -763,7 +830,8 @@ test(
         exact: false,
       })
       .waitFor();
-    await page.getByLabel("Text overlay").fill("Take a closer look");
+    await showSettings(page, "Text overlay");
+    await page.getByPlaceholder("Add a caption").fill("Take a closer look");
     await page.getByLabel("Text style").selectOption("card");
     await page.waitForFunction(
       () =>
@@ -776,13 +844,16 @@ test(
         29,
     );
     await page.getByRole("button", { name: "Pause preview" }).tap();
+    await showSettings(page, "Camera motion");
     await page.getByLabel("Parallax direction").selectOption("still");
+    await showSettings(page, "Camera motion");
     await page.getByLabel("Parallax direction").selectOption("diagonal-back");
     await ready.waitFor();
     assert.equal(estimates, 1);
     assert.equal(preparations, 1);
     assert.equal(renders, 0);
     // A full-cut preview uses the native player, even for one silent shot.
+    await showSettings(page, "Camera motion");
     await page.getByLabel("Parallax direction").selectOption("still");
     await page.getByRole("button", { name: "Full cut", exact: true }).tap();
     await page.getByText("Ready to play", { exact: true }).waitFor();
@@ -843,11 +914,17 @@ test("storyboard removal targets one occurrence and clear resets the draft with 
     (await readProject()).shots.map((s) => s.id),
     ["one", "three"],
   );
-  assert.equal(await page.getByLabel("Text overlay").inputValue(), "three");
+  assert.equal(
+    await page.getByPlaceholder("Add a caption").inputValue(),
+    "three",
+  );
   await undo.click();
   assert.deepEqual(await readProject(), project);
-  assert.equal(await page.getByLabel("Text overlay").inputValue(), "two");
-  await page.getByRole("button", { name: "Music & voiceover" }).click();
+  assert.equal(
+    await page.getByPlaceholder("Add a caption").inputValue(),
+    "two",
+  );
+  await showSettings(page, "Voiceover");
   await page.getByText("Generate AI voiceover", { exact: true }).click();
   const narration = page
     .locator("details")
