@@ -13,6 +13,7 @@ import {
   Download,
   FileVideo,
   ImagePlus,
+  LoaderCircle,
   Pencil,
   Plus,
   SlidersHorizontal,
@@ -94,6 +95,8 @@ export interface VideoEditorProps {
   renderMode?: RenderMode;
   defaultRenderEngine?: RenderEngine;
   musicLibrary?: readonly EditorAsset[];
+  /** A host can show import progress or a retry in the empty preview. */
+  emptyPhotoState?: ReactNode;
   value: VideoProject;
   assets: Readonly<Record<string, EditorAsset>>;
   onChange: (project: VideoProject) => void;
@@ -174,6 +177,7 @@ export function VideoEditor({
   host,
   onExport,
   musicLibrary = [],
+  emptyPhotoState,
   theme = "simple-post",
   renderMode = "backend",
   defaultRenderEngine = "backend",
@@ -240,6 +244,7 @@ export function VideoEditor({
   const shot = value.shots.find((s) => s.id === selected) ?? value.shots[0];
   const index = value.shots.findIndex((s) => s.id === shot?.id);
   const panel = mobilePanel;
+  const waitingForPhotos = !shot && emptyPhotoState != null;
   const settings =
     !shot && (openSettings === "motion" || openSettings === "text")
       ? "framing"
@@ -597,7 +602,7 @@ export function VideoEditor({
   }
   return (
     <div className="sv-editor" data-sv-theme={theme}>
-      <header className="sv-top">
+      <header className="sv-top" inert={waitingForPhotos}>
         <div className="sv-brand">
           <span className="sv-mark">
             <Clapperboard aria-hidden="true" />
@@ -731,31 +736,39 @@ export function VideoEditor({
                 if (!uploading) void addPhotos(files);
               }}
             >
-              <div className="sv-empty">
-                <div className="sv-prints" aria-hidden="true">
-                  <i />
-                  <i />
-                  <i />
+              {emptyPhotoState ?? (
+                <div className="sv-empty">
+                  <div className="sv-prints" aria-hidden="true">
+                    <i />
+                    <i />
+                    <i />
+                  </div>
+                  <div className="sv-invitation">
+                    <h2>Start with your photos</h2>
+                    <p>
+                      {canImportPhotos
+                        ? "Add up to 12 photos in playback order."
+                        : "Select photos in your library to start a cut."}
+                    </p>
+                    {canImportPhotos && (
+                      <button
+                        className="sv-primary"
+                        onClick={() => photoInput.current?.click()}
+                        disabled={uploading}
+                      >
+                        <ImagePlus aria-hidden="true" />
+                        Choose photos
+                      </button>
+                    )}
+                  </div>
                 </div>
-                <div className="sv-invitation">
-                  <h2>Start with your photos</h2>
-                  <p>
-                    {canImportPhotos
-                      ? "Add up to 12 photos in playback order."
-                      : "Select photos in your library to start a cut."}
-                  </p>
-                  {canImportPhotos && (
-                    <button
-                      className="sv-primary"
-                      onClick={() => photoInput.current?.click()}
-                      disabled={uploading}
-                    >
-                      <ImagePlus aria-hidden="true" />
-                      {importStatus || "Choose photos"}
-                    </button>
-                  )}
+              )}
+              {importStatus && (
+                <div className="sv-preview-loading" role="status">
+                  <LoaderCircle aria-hidden="true" />
+                  {importStatus}
                 </div>
-              </div>
+              )}
             </EditorPreview>
             <div
               className="sv-mobile-nav"
@@ -792,6 +805,7 @@ export function VideoEditor({
             className="sv-storyboard"
             id={panelId + "storyboard"}
             aria-label="Storyboard"
+            inert={waitingForPhotos}
           >
             <div className="sv-viewhead">
               <h2 className="sv-section-title">
@@ -919,7 +933,11 @@ export function VideoEditor({
             )}
           </section>
         </section>
-        <aside id={panelId + "settings"} aria-label="Video settings">
+        <aside
+          id={panelId + "settings"}
+          aria-label="Video settings"
+          inert={waitingForPhotos}
+        >
           <div className="sv-viewhead">
             <h2 className="sv-section-title">Settings</h2>
             {shot && (
