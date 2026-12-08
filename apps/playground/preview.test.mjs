@@ -146,7 +146,9 @@ test(
       Math.abs((await player.evaluate((el) => el.currentTime)) - 1.5) < 1 / 30,
     );
 
-    await page.getByRole("button", { name: "1s", exact: true }).click();
+    const duration = page.getByLabel("Duration (seconds)");
+    await duration.fill("1");
+    await duration.press("Enter");
     await ready.waitFor();
     const shortened = await player.evaluate((el) => [
       el.duration,
@@ -502,7 +504,22 @@ test(
     const tools = page.getByRole("group", { name: "Editing panels" });
     await tools.getByRole("button", { name: "Shot settings" }).tap();
     await page.getByLabel("Parallax direction").selectOption("still");
-    await page.getByRole("button", { name: "1s", exact: true }).tap();
+    assert.equal(
+      await page.getByRole("button", { name: "1s", exact: true }).count(),
+      0,
+    );
+    const duration = page.getByLabel("Duration (seconds)");
+    await duration.fill("1");
+    await duration.press("Enter");
+    await page.getByRole("button", { name: "About parallax depth maps" }).tap();
+    await page
+      .getByRole("tooltip")
+      .getByText("The first parallax render saves a depth map", {
+        exact: false,
+      })
+      .waitFor();
+    await page.getByLabel("Text overlay").fill("Take a closer look");
+    await page.getByLabel("Text style").selectOption("card");
     await page
       .getByRole("combobox", { name: "Zoom", exact: true })
       .selectOption("out");
@@ -544,7 +561,7 @@ test(
         .evaluate((img) => parseFloat(img.style.objectPosition) > 50),
     );
     await page.getByRole("button", { name: "Done", exact: true }).tap();
-    await tools.getByRole("button", { name: "Audio" }).tap();
+    await page.getByRole("button", { name: "Music & voiceover" }).tap();
     await page.getByLabel("Music library").selectOption({ index: 1 });
     await page.getByRole("button", { name: "Full cut", exact: true }).tap();
     await page.getByText("Ready to play", { exact: true }).waitFor();
@@ -732,7 +749,22 @@ test(
     await page.getByLabel("Aspect ratio").selectOption("16:9");
     assert.ok(await canvas.evaluate((el, old) => el === old, handle));
     assert.equal(await scrub.inputValue(), "54");
-    await page.getByRole("button", { name: "1s", exact: true }).tap();
+    assert.equal(
+      await page.getByRole("button", { name: "1s", exact: true }).count(),
+      0,
+    );
+    const duration = page.getByLabel("Duration (seconds)");
+    await duration.fill("1");
+    await duration.press("Enter");
+    await page.getByRole("button", { name: "About parallax depth maps" }).tap();
+    await page
+      .getByRole("tooltip")
+      .getByText("The first parallax render saves a depth map", {
+        exact: false,
+      })
+      .waitFor();
+    await page.getByLabel("Text overlay").fill("Take a closer look");
+    await page.getByLabel("Text style").selectOption("card");
     await page.waitForFunction(
       () =>
         document.querySelector('[aria-label="Shot playhead"]').value === "29",
@@ -815,12 +847,13 @@ test("storyboard removal targets one occurrence and clear resets the draft with 
   await undo.click();
   assert.deepEqual(await readProject(), project);
   assert.equal(await page.getByLabel("Text overlay").inputValue(), "two");
+  await page.getByRole("button", { name: "Music & voiceover" }).click();
   await page.getByText("Generate AI voiceover", { exact: true }).click();
   const narration = page
     .locator("details")
     .filter({ has: page.getByText("Generate AI voiceover", { exact: true }) });
-  const script = narration.getByRole("textbox");
-  const voice = narration.getByRole("combobox");
+  const script = narration.locator("textarea");
+  const voice = narration.locator("select");
   await script.fill("Narration draft");
   await voice.selectOption("cedar");
   await clear.click();

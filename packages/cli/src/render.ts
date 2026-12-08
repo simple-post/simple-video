@@ -1,6 +1,7 @@
 import { cameraFilter, cameraStage } from "./camera.js";
 import { mixTracks } from "./tracks.js";
-import sharp from "sharp";
+import sharp, { type OverlayOptions } from "sharp";
+import { captionAppearance } from "@simple-post/video-core";
 import { resolve } from "node:path";
 import { mkdir, readFile } from "node:fs/promises";
 import type { Scene, Spec } from "./spec.js";
@@ -75,15 +76,22 @@ export async function captionOverlay(
     const svg = `<svg width="${width}" height="${height}">${lines.map((line, i) => `<text x="${width / 2}" y="${(150 + i * 76) * unit}" text-anchor="middle" font-family="Arial, Liberation Sans, sans-serif" font-size="${64 * unit}" font-weight="bold" fill="white" stroke="#111" stroke-width="${5 * unit}" stroke-linejoin="round" paint-order="stroke">${escape(line)}</text>`).join("")}</svg>`;
     return sharp(Buffer.from(svg)).png().toBuffer();
   }
-  if (scene.captionPosition) {
-    // Shape and wrap the complete caption before anchoring it inside the frame.
-    const inset = Math.round(width * 0.06);
+  if (
+    scene.captionPosition ||
+    (scene.captionStyle && scene.captionStyle !== "band")
+  ) {
+    const preset = captionAppearance[scene.captionStyle ?? "band"];
+    const inset = Math.round(width * (preset.inset ? 0.1 : 0.06));
     const verticalInset = Math.round(height * 0.12);
     const padding = Math.max(1, Math.round(width * 0.025));
+    const size = Math.max(
+      1,
+      Math.round(Math.min(width, height) * preset.scale),
+    );
     const { data: label, info } = await sharp({
       text: {
-        text: `<span foreground="white">${escape(scene.caption.trim())}</span>`,
-        font: `sans-serif bold ${Math.max(1, Math.round((65 * Math.min(width, height)) / 1080))}`,
+        text: `<span foreground="${preset.color}">${escape(scene.caption.trim())}</span>`,
+        font: `${preset.serif ? "serif" : "sans-serif"} bold ${size}`,
         width: width - 2 * inset,
         wrap: "word-char",
         align: "center",
@@ -102,28 +110,63 @@ export async function captionOverlay(
       scene.captionPosition === "top"
         ? verticalInset
         : height - verticalInset - bandHeight;
+    const labelTop = top + padding;
+    const labelLeft = Math.floor((width - info.width) / 2);
+    const layers: OverlayOptions[] = [];
+    if (preset.background) {
+      const side = preset.inset ? Math.round(width * 0.06) : 0;
+      const bandWidth = width - 2 * side;
+      const radius = preset.inset ? Math.round(width * 0.02) : 0;
+      layers.push({
+        input: Buffer.from(
+          `<svg xmlns="http://www.w3.org/2000/svg" width="${bandWidth}" height="${bandHeight}"><rect width="${bandWidth}" height="${bandHeight}" rx="${radius}" fill="${preset.background}"/></svg>`,
+        ),
+        top,
+        left: side,
+      });
+    }
+    if (preset.stroke) {
+      const stroke = Math.max(1, Math.min(padding, Math.round(size * 0.045)));
+      const outlineWidth = info.width + 2 * stroke;
+      const outlineHeight = info.height + 2 * stroke;
+      const expanded = await sharp(label)
+        .extend({
+          top: stroke,
+          left: stroke,
+          right: stroke,
+          bottom: stroke,
+          background: "#00000000",
+        })
+        .png()
+        .toBuffer();
+      const mask = await sharp(expanded)
+        .extractChannel("alpha")
+        .dilate(stroke)
+        .toColourspace("b-w")
+        .png()
+        .toBuffer();
+      const outline = await sharp({
+        create: {
+          width: outlineWidth,
+          height: outlineHeight,
+          channels: 3,
+          background: preset.stroke,
+        },
+      })
+        .joinChannel(mask)
+        .png()
+        .toBuffer();
+      layers.push({
+        input: outline,
+        top: labelTop - stroke,
+        left: labelLeft - stroke,
+      });
+    }
+    layers.push({ input: label, top: labelTop, left: labelLeft });
     return sharp({
       create: { width, height, channels: 4, background: "#00000000" },
     })
-      .composite([
-        {
-          input: {
-            create: {
-              width,
-              height: bandHeight,
-              channels: 4,
-              background: "#00000099",
-            },
-          },
-          top,
-          left: 0,
-        },
-        {
-          input: label,
-          top: top + padding,
-          left: Math.floor((width - info.width) / 2),
-        },
-      ])
+      .composite(layers)
       .png()
       .toBuffer();
   }

@@ -1,5 +1,12 @@
-import { Crop } from "lucide-react";
-import { directions, FPS, type Shot } from "@simple-post/video-core";
+import { Crop, Info } from "lucide-react";
+import { useId, useState } from "react";
+import {
+  captionStyles,
+  directions,
+  FPS,
+  type CaptionStyle,
+  type Shot,
+} from "@simple-post/video-core";
 const labels: Record<Shot["direction"], string> = {
   right: "Right",
   left: "Left",
@@ -7,6 +14,46 @@ const labels: Record<Shot["direction"], string> = {
   "diagonal-back": "Diagonal back",
   still: "Off",
 };
+
+const captionLabels: Record<CaptionStyle, string> = {
+  band: "Classic band",
+  outline: "Outline",
+  card: "Light card",
+  title: "Serif title",
+};
+
+function DepthInfo() {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  return (
+    <span
+      className="sv-depth-info"
+      onMouseEnter={() => setOpen(true)}
+      onMouseLeave={() => setOpen(false)}
+    >
+      <button
+        type="button"
+        aria-label="About parallax depth maps"
+        aria-describedby={id}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setOpen(false)}
+        onClick={() => setOpen(true)}
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && open) {
+            event.stopPropagation();
+            setOpen(false);
+          }
+        }}
+      >
+        <Info aria-hidden="true" />
+      </button>
+      <span id={id} role="tooltip" hidden={!open}>
+        The first parallax render saves a depth map for this photo. Later edits
+        reuse it.
+      </span>
+    </span>
+  );
+}
 
 function MotionAmount({
   label,
@@ -67,70 +114,70 @@ export function ShotInspector({
           </button>
         )}
       </div>
-      <label>
-        Duration (seconds)
-        <input
-          key={shot.id + "-" + shot.frames}
-          type="number"
-          min=".5"
-          max="15"
-          step="any"
-          defaultValue={Number((shot.frames / FPS).toFixed(3))}
-          onBlur={(e) => {
-            const n = Math.min(
-              450,
-              Math.max(15, Math.round(Number(e.target.value) * FPS)),
-            );
-            if (n !== shot.frames) patch({ frames: n });
-          }}
-        />
+      <label className="sv-duration">
+        Duration
+        <span>
+          <input
+            key={shot.id + "-" + shot.frames}
+            type="number"
+            aria-label="Duration (seconds)"
+            min=".5"
+            max="15"
+            step="any"
+            defaultValue={Number((shot.frames / FPS).toFixed(3))}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                event.currentTarget.blur();
+              }
+            }}
+            onBlur={(event) => {
+              const input = event.currentTarget;
+              const seconds = input.valueAsNumber;
+              const frames = Number.isFinite(seconds)
+                ? Math.min(450, Math.max(15, Math.round(seconds * FPS)))
+                : shot.frames;
+              input.value = String(Number((frames / FPS).toFixed(3)));
+              if (frames !== shot.frames) patch({ frames });
+            }}
+          />
+          <span aria-hidden="true">s</span>
+        </span>
       </label>
-      <div className="sv-tabs">
-        {[1, 2, 4].map((t) => (
-          <button
-            key={t}
-            aria-pressed={shot.frames === t * FPS}
-            onClick={() => patch({ frames: t * FPS })}
-          >
-            {t}s
-          </button>
-        ))}
-      </div>
       <fieldset className="sv-motion">
         <legend>Camera motion</legend>
-        <label>
-          Parallax direction
-          <select
-            value={shot.direction}
-            onChange={(e) =>
-              patch({ direction: e.target.value as Shot["direction"] })
-            }
-          >
-            {directions.map((d) => (
-              <option key={d} value={d}>
-                {labels[d]}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="sv-parallax-direction">
+          <label>
+            Parallax direction
+            <select
+              value={shot.direction}
+              onChange={(event) =>
+                patch({ direction: event.target.value as Shot["direction"] })
+              }
+            >
+              {directions.map((direction) => (
+                <option key={direction} value={direction}>
+                  {labels[direction]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <DepthInfo />
+        </div>
         {shot.direction !== "still" && (
-          <>
-            <label>
-              Parallax intensity <span>{shot.intensity.toFixed(3)}</span>
-              <input
-                type="range"
-                min=".01"
-                max=".5"
-                step=".005"
-                value={shot.intensity}
-                onChange={(e) => patch({ intensity: Number(e.target.value) })}
-              />
-            </label>
-            <p className="sv-depth-hint">
-              The first parallax render saves a depth map for this photo. Later
-              edits reuse it.
-            </p>
-          </>
+          <label>
+            Parallax intensity <span>{shot.intensity.toFixed(3)}</span>
+            <input
+              type="range"
+              min=".01"
+              max=".5"
+              step=".005"
+              value={shot.intensity}
+              onChange={(event) =>
+                patch({ intensity: Number(event.target.value) })
+              }
+            />
+          </label>
         )}
         <div className="sv-motion-pair">
           <label>
@@ -201,20 +248,37 @@ export function ShotInspector({
           onChange={(e) => patch({ caption: e.target.value })}
         />
       </label>
-      <label>
-        Text position
-        <select
-          value={shot.captionPosition}
-          onChange={(e) =>
-            patch({
-              captionPosition: e.target.value as Shot["captionPosition"],
-            })
-          }
-        >
-          <option value="top">Top</option>
-          <option value="bottom">Bottom</option>
-        </select>
-      </label>
+      <div className="sv-motion-pair">
+        <label>
+          Text style
+          <select
+            value={shot.captionStyle ?? "band"}
+            onChange={(event) =>
+              patch({ captionStyle: event.target.value as CaptionStyle })
+            }
+          >
+            {captionStyles.map((style) => (
+              <option key={style} value={style}>
+                {captionLabels[style]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Text position
+          <select
+            value={shot.captionPosition}
+            onChange={(event) =>
+              patch({
+                captionPosition: event.target.value as Shot["captionPosition"],
+              })
+            }
+          >
+            <option value="top">Top</option>
+            <option value="bottom">Bottom</option>
+          </select>
+        </label>
+      </div>
     </section>
   );
 }

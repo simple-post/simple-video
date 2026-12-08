@@ -71,6 +71,8 @@ export interface VideoHost {
     onProgress: (message: string) => void,
   ): Promise<string>;
   upload?(file: File): Promise<EditorAsset>;
+  /** Import an ordered selection together when the host creates a whole project at once. */
+  importPhotos?(files: File[]): Promise<VideoProject>;
   uploadAudio?(file: File): Promise<EditorAsset>;
   narrate?(input: Speech): Promise<EditorAsset>;
 }
@@ -129,6 +131,15 @@ export function VideoEditor({
   renderMode = "backend",
   defaultRenderEngine = "backend",
 }: VideoEditorProps) {
+  const canImportPhotos = Boolean(host.importPhotos || host.upload);
+  const hasAudio = Boolean(
+    host.uploadAudio ||
+    host.upload ||
+    host.narrate ||
+    musicLibrary.length ||
+    value.music ||
+    value.voiceover,
+  );
   const nameId = useId();
   const panelId = useId();
   const [mobilePanel, setMobilePanel] = useState<
@@ -288,7 +299,7 @@ export function VideoEditor({
     select(id);
   }
   async function addPhotos(files: FileList | File[]) {
-    if (!host.upload || !files.length) return;
+    if (!canImportPhotos || !files.length) return;
     if (files.length + latest.current.shots.length > MAX_SHOTS) {
       setError("A cut can contain up to 12 photos.");
       return;
@@ -296,12 +307,22 @@ export function VideoEditor({
     setUploading(true);
     setError("");
     try {
+      if (host.importPhotos) {
+        setImportStatus("Importing photos…");
+        const project = await host.importPhotos(Array.from(files));
+        change(project);
+        select(project.shots[0]?.id);
+        setMode("photo");
+        setMobilePanel("storyboard");
+        return;
+      }
+      const upload = host.upload!;
       const added: Shot[] = [];
       const failed: string[] = [];
       for (const [index, file] of Array.from(files).entries()) {
         setImportStatus(`Importing photo ${index + 1} of ${files.length}`);
         try {
-          const a = await host.upload(file);
+          const a = await upload(file);
           // getRandomValues is also available on local-network HTTP origins.
           const id = Array.from(
             crypto.getRandomValues(new Uint8Array(16)),
@@ -511,7 +532,9 @@ export function VideoEditor({
         {(host.uploadAudio || host.upload) && (
           <label className="sv-file">
             <Upload aria-hidden="true" />
-            {track ? "Replace audio" : "Choose audio file"}
+            {track
+              ? "Replace " + title.toLowerCase()
+              : "Add " + title.toLowerCase()}
             <input
               aria-label={"Upload " + title.toLowerCase()}
               type="file"
@@ -556,6 +579,22 @@ export function VideoEditor({
           </div>
         </div>
         <div className="sv-actions">
+          {hasAudio && (
+            <button
+              type="button"
+              className="sv-audio-toggle"
+              aria-controls={panelId + "audio"}
+              aria-pressed={panel === "audio"}
+              onClick={() =>
+                setMobilePanel(
+                  panel === "audio" ? (shot ? "shot" : "storyboard") : "audio",
+                )
+              }
+            >
+              <Music2 aria-hidden="true" />
+              Music &amp; voiceover
+            </button>
+          )}
           {renderMode === "both" && host.render && (
             <select
               aria-label="Render engine"
@@ -692,11 +731,11 @@ export function VideoEditor({
                 <div className="sv-invitation">
                   <h2>Start with your photos</h2>
                   <p>
-                    {host.upload
+                    {canImportPhotos
                       ? "Add up to 12 photos in playback order."
                       : "Select photos in your library to start a cut."}
                   </p>
-                  {host.upload && (
+                  {canImportPhotos && (
                     <button
                       className="sv-primary"
                       onClick={() => photoInput.current?.click()}
@@ -718,7 +757,6 @@ export function VideoEditor({
                 [
                   ["storyboard", "Storyboard", Clapperboard],
                   ["shot", "Shot settings", SlidersHorizontal],
-                  ["audio", "Audio", Music2],
                 ] as const
               ).map(([key, label, Icon]) => (
                 <button
@@ -765,7 +803,7 @@ export function VideoEditor({
                     Clear project
                   </button>
                 )}
-                {host.upload && value.shots.length > 0 && (
+                {canImportPhotos && value.shots.length > 0 && (
                   <button
                     disabled={uploading || value.shots.length >= MAX_SHOTS}
                     onClick={() => photoInput.current?.click()}
@@ -791,7 +829,7 @@ export function VideoEditor({
             />
             <div className="sv-timeline" ref={timeline}>
               {!value.shots.length &&
-                (host.upload ? (
+                (canImportPhotos ? (
                   <button
                     className="sv-timeline-add"
                     disabled={uploading}
@@ -873,32 +911,7 @@ export function VideoEditor({
             )}
           </section>
         </section>
-        <aside data-audio-tabs={!!host.uploadAudio || undefined}>
-          {host.uploadAudio && (
-            <div
-              className="sv-tabs sv-inspector-tabs"
-              role="group"
-              aria-label="Editing panels"
-            >
-              <button
-                type="button"
-                aria-pressed={panel !== "audio"}
-                aria-controls={panelId + "shot"}
-                onClick={() => setMobilePanel(shot ? "shot" : "storyboard")}
-              >
-                Shot settings
-              </button>
-              <button
-                type="button"
-                aria-pressed={panel === "audio"}
-                aria-controls={panelId + "audio"}
-                onClick={() => setMobilePanel("audio")}
-              >
-                <Music2 aria-hidden="true" />
-                Audio
-              </button>
-            </div>
-          )}
+        <aside>
           <section
             className="sv-shot-settings"
             id={panelId + "shot"}
@@ -947,7 +960,7 @@ export function VideoEditor({
           <section
             className="sv-audio-settings"
             id={panelId + "audio"}
-            aria-label="Audio"
+            aria-label="Music and voiceover"
           >
             {trackControls("music", "Music")}
             {trackControls("voiceover", "Voiceover")}

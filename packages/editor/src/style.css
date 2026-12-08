@@ -556,10 +556,45 @@
   font-weight: 600;
   font-size: 0.79rem;
 }
-.sv-depth-hint {
-  color: var(--_sv-muted);
-  font-size: 0.73rem;
-  line-height: 1.45;
+.sv-inspect label.sv-duration {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.sv-duration > span {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.sv-duration input {
+  width: 5.25rem;
+  text-align: end;
+}
+.sv-parallax-direction {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 0.4rem;
+}
+.sv-depth-info {
+  position: relative;
+}
+.sv-depth-info button {
+  padding: 0.4rem;
+}
+.sv-depth-info [role="tooltip"] {
+  position: absolute;
+  z-index: 4;
+  inset-block-end: calc(100% + 0.35rem);
+  inset-inline-end: 0;
+  width: min(13.5rem, 75cqw);
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--_sv-border);
+  border-radius: 8px;
+  background: var(--_sv-panel);
+  color: var(--_sv-text);
+  font-size: 0.75rem;
+  box-shadow: 0 3px 12px #0005;
 }
 .sv-motion-pair {
   display: grid;
@@ -674,18 +709,13 @@
 .sv-mobile-nav {
   display: none;
 }
-.sv-inspector-tabs {
-  display: none;
+.sv-audio-toggle[aria-pressed="true"] {
+  border-color: var(--_sv-accent);
+  color: var(--_sv-accent);
 }
-@container sv-editor (min-width: 761px) {
-  .sv-inspector-tabs {
-    display: flex;
-    margin-bottom: 0.6rem;
-  }
-  .sv-layout[data-panel="audio"] [data-audio-tabs] .sv-shot-settings,
-  .sv-layout:not([data-panel="audio"]) [data-audio-tabs] .sv-audio-settings {
-    display: none;
-  }
+.sv-layout[data-panel="audio"] .sv-shot-settings,
+.sv-layout:not([data-panel="audio"]) .sv-audio-settings {
+  display: none;
 }
 .sv-storyboard .sv-viewhead {
   flex-wrap: wrap;
@@ -974,13 +1004,21 @@
   max-height: 76cqh;
   overflow: hidden;
   box-sizing: border-box;
-  background: #0009;
-  color: white;
-  font:
-    bold 6.02cqmin/1.16 Arial,
-    sans-serif;
+  background: var(--sv-caption-background);
+  color: var(--sv-caption-color);
+  font-family: var(--sv-caption-font);
+  font-size: var(--sv-caption-size);
+  font-weight: bold;
+  line-height: 1.16;
+  -webkit-text-stroke: var(--sv-caption-stroke-width) var(--sv-caption-stroke);
+  paint-order: stroke fill;
   text-align: center;
   overflow-wrap: anywhere;
+}
+.sv-live-caption[data-inset] {
+  inset-inline: 6%;
+  padding-inline: 4cqw;
+  border-radius: 2cqw;
 }
 .sv-live-caption[data-position="top"] {
   top: 12%;

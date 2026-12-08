@@ -40,6 +40,24 @@ export const speechSchema = z.strictObject({
   voice: z.enum(voices),
 });
 export type Speech = z.infer<typeof speechSchema>;
+export const captionStyles = ["band", "outline", "card", "title"] as const;
+export type CaptionStyle = (typeof captionStyles)[number];
+export type CaptionAppearance = {
+  color: string;
+  background?: string;
+  inset?: boolean;
+  stroke?: string;
+  serif?: boolean;
+  scale: number;
+};
+export const captionAppearance: Readonly<
+  Record<CaptionStyle, CaptionAppearance>
+> = {
+  band: { color: "#ffffff", background: "#00000099", scale: 0.0602 },
+  outline: { color: "#ffffff", stroke: "#111111", scale: 0.0602 },
+  card: { color: "#1d170f", background: "#fff1d8", inset: true, scale: 0.055 },
+  title: { color: "#fff4df", stroke: "#251911", serif: true, scale: 0.076 },
+};
 const motionAmount = z.number().min(0.01).max(0.5);
 export const shotSchema = z.strictObject({
   id: assetId,
@@ -62,6 +80,7 @@ export const shotSchema = z.strictObject({
   fit: z.enum(["cover", "contain"]),
   cropPosition: cropPositionSchema.optional(),
   caption: z.string().max(300),
+  captionStyle: z.enum(captionStyles).optional(),
   captionPosition: z.enum(["top", "bottom"]),
 });
 export type Shot = z.infer<typeof shotSchema>;

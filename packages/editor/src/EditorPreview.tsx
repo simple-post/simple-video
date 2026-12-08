@@ -397,7 +397,9 @@ export function EditorPreview({
           {editing
             ? "Adjusting crop"
             : live.enabled
-              ? live.status
+              ? live.ready
+                ? live.status
+                : ""
               : !project
                 ? "No shots yet"
                 : error

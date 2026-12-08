@@ -96,6 +96,59 @@ test("long editor captions wrap inside both edges of the vertical frame", async 
   }
 });
 
+test("positioned caption presets produce distinct overlays and keep the old default", async () => {
+  const shot = createShot("s", "image");
+  const scene = {
+    id: shot.id,
+    layout: "full" as const,
+    assets: [shot.assetId],
+    duration: 1,
+    caption: "An afternoon outside",
+    captionPosition: "bottom" as const,
+  };
+  const rendered = await Promise.all(
+    (["band", "outline", "card", "title"] as const).map(
+      async (captionStyle) => {
+        assert.ok(
+          videoProjectSchema.safeParse({
+            schemaVersion: 1,
+            name: "Cut",
+            shots: [{ ...shot, captionStyle }],
+          }).success,
+        );
+        return captionOverlay({ ...scene, captionStyle }, 360, 640);
+      },
+    ),
+  );
+  assert.equal(
+    new Set(rendered.map((overlay) => overlay.toString("base64"))).size,
+    4,
+  );
+  assert.deepEqual(rendered[0], await captionOverlay(scene, 360, 640));
+
+  const [outlined, card, title] = await Promise.all(
+    rendered
+      .slice(1)
+      .map((overlay) => sharp(overlay).ensureAlpha().raw().toBuffer()),
+  );
+  for (const [pixels, color] of [
+    [outlined!, [255, 255, 255]],
+    [card!, [255, 241, 216]],
+    [title!, [255, 244, 223]],
+  ] as const) {
+    assert.ok(
+      pixels.some(
+        (red, index) =>
+          index % 4 === 0 &&
+          red === color[0] &&
+          pixels[index + 1] === color[1] &&
+          pixels[index + 2] === color[2] &&
+          pixels[index + 3] === 255,
+      ),
+    );
+  }
+});
+
 test("narration requests one audio response, assembles PCM WAV, and rejects incomplete takes", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "simple-video-speech-"));
   const oldKey = process.env.OPENAI_API_KEY;

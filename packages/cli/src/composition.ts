@@ -130,6 +130,7 @@ export async function renderProject(
           duration: shot.frames / FPS,
           caption: shot.caption,
           captionPosition: shot.captionPosition,
+          ...(shot.captionStyle && { captionStyle: shot.captionStyle }),
           ...(shot.fit === "cover" && shot.cropPosition
             ? { cropPosition: shot.cropPosition }
             : {}),
