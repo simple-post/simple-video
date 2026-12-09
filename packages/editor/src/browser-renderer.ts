@@ -1,4 +1,5 @@
 import {
+  captionAppearance,
   FPS,
   totalFrames,
   videoDimensions,
@@ -30,13 +31,14 @@ function captionCanvas(width: number, height: number) {
     canvas,
     draw(shot: Shot) {
       context.clearRect(0, 0, width, height);
-      let fontSize = Math.round(Math.min(width, height) * 0.0602);
-      const side = width * 0.06;
+      const preset = captionAppearance[shot.captionStyle ?? "band"];
+      let fontSize = Math.round(Math.min(width, height) * preset.scale);
+      const side = width * (preset.inset ? 0.1 : 0.06);
       const padding = width * 0.025;
       const words = shot.caption.trim().split(/\s+/);
       let lines: string[], lineHeight: number, band: number;
       do {
-        context.font = `bold ${fontSize}px Arial, sans-serif`;
+        context.font = `bold ${fontSize}px ${preset.serif ? "Georgia, serif" : "Arial, sans-serif"}`;
         lineHeight = fontSize * 1.16;
         lines = [];
         let line = "";
@@ -66,17 +68,32 @@ function captionCanvas(width: number, height: number) {
       } while (fontSize > 1);
       const top =
         shot.captionPosition === "top" ? height * 0.12 : height * 0.88 - band;
-      context.fillStyle = "rgba(0, 0, 0, 0.6)";
-      context.fillRect(0, top, width, band);
-      context.fillStyle = "#fff";
+      if (preset.background) {
+        context.fillStyle = preset.background;
+        if (preset.inset) {
+          context.beginPath();
+          context.roundRect(
+            width * 0.06,
+            top,
+            width * 0.88,
+            band,
+            width * 0.02,
+          );
+          context.fill();
+        } else {
+          context.fillRect(0, top, width, band);
+        }
+      }
+      context.fillStyle = preset.color;
+      context.strokeStyle = preset.stroke ?? "transparent";
+      context.lineWidth = Math.max(1, fontSize * 0.09);
+      context.lineJoin = "round";
       context.textAlign = "center";
       context.textBaseline = "middle";
       for (const [index, line] of lines.entries()) {
-        context.fillText(
-          line,
-          width / 2,
-          top + padding + (index + 0.5) * lineHeight,
-        );
+        const y = top + padding + (index + 0.5) * lineHeight;
+        if (preset.stroke) context.strokeText(line, width / 2, y);
+        context.fillText(line, width / 2, y);
       }
     },
   };
@@ -175,24 +192,31 @@ export async function renderInBrowser(
   signal.throwIfAborted();
   const project = videoProjectSchema.parse(input);
   const frames = totalFrames(project);
-  const size = videoDimensions(project.aspectRatio, profile);
+  let size = videoDimensions(project.aspectRatio, profile);
+  if (profile === "preview")
+    size = { width: size.width * 2, height: size.height * 2 };
   const encoding: VideoEncodingConfig = {
     codec: "avc",
     quality: new Quality({
-      bitrate: profile === "preview" ? 1_500_000 : 8_000_000,
+      bitrate: profile === "preview" ? 4_000_000 : 8_000_000,
     }),
     latencyMode: "quality",
   };
-  if (
-    !(await canEncodeVideo("avc", {
-      ...size,
+  const canEncode = (dimensions: typeof size) =>
+    canEncodeVideo("avc", {
+      ...dimensions,
       frameRate: FPS,
       quality: encoding.quality,
-    }))
-  ) {
-    throw Error(
-      "H.264 encoding is unavailable in this browser at the selected resolution.",
-    );
+    });
+  if (!(await canEncode(size))) {
+    if (profile === "preview") {
+      size = videoDimensions(project.aspectRatio, profile);
+      encoding.quality = new Quality({ bitrate: 1_500_000 });
+    }
+    if (profile !== "preview" || !(await canEncode(size)))
+      throw Error(
+        "H.264 encoding is unavailable in this browser at the selected resolution.",
+      );
   }
   signal.throwIfAborted();
   if (!prepareDepth && project.shots.some((shot) => shot.direction !== "still"))

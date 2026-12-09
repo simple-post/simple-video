@@ -1,12 +1,19 @@
 "use client";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import {
+  ChevronDown,
   Clapperboard,
   Download,
   FileVideo,
   ImagePlus,
-  Mic,
-  Music2,
+  LoaderCircle,
   Pencil,
   Plus,
   SlidersHorizontal,
@@ -31,7 +38,7 @@ import {
 } from "@simple-post/video-core";
 
 import { EditorPreview } from "./EditorPreview.js";
-import { ShotInspector } from "./ShotInspector.js";
+import { ShotFraming, ShotMotion, ShotText } from "./ShotInspector.js";
 export type EditorAsset = {
   id: string;
   name: string;
@@ -54,6 +61,14 @@ export type RenderVideo = (
 ) => Promise<VideoResult>;
 export type RenderEngine = "browser" | "backend";
 export type RenderMode = RenderEngine | "both";
+
+type BrowserRenderer = typeof import("./browser-renderer.js").renderInBrowser;
+
+export async function renderInBrowser(...args: Parameters<BrowserRenderer>) {
+  const renderer = await import("./browser-renderer.js");
+  return renderer.renderInBrowser(...args);
+}
+
 export interface VideoHost {
   render?: RenderVideo;
   /** URL of the grayscale depth image, aligned to the full photo, white nearest. */
@@ -63,6 +78,9 @@ export interface VideoHost {
     onProgress: (message: string) => void,
   ): Promise<string>;
   upload?(file: File): Promise<EditorAsset>;
+  /** Import an ordered selection together when the host creates a whole project at once. */
+  importPhotos?(files: File[]): Promise<VideoProject>;
+  uploadAudio?(file: File): Promise<EditorAsset>;
   narrate?(input: Speech): Promise<EditorAsset>;
 }
 const defaultProjectName = createEmptyProject().name;
@@ -77,6 +95,8 @@ export interface VideoEditorProps {
   renderMode?: RenderMode;
   defaultRenderEngine?: RenderEngine;
   musicLibrary?: readonly EditorAsset[];
+  /** A host can show import progress or a retry in the empty preview. */
+  emptyPhotoState?: ReactNode;
   value: VideoProject;
   assets: Readonly<Record<string, EditorAsset>>;
   onChange: (project: VideoProject) => void;
@@ -109,6 +129,47 @@ export function VideoPlayer({
     <img src={poster} alt="Selected photo" />
   ) : null;
 }
+type SettingsPanel = "framing" | "motion" | "text" | "music" | "voiceover";
+
+function SettingsSection({
+  id,
+  title,
+  expanded,
+  toggle,
+  children,
+}: {
+  id: string;
+  title: string;
+  expanded: boolean;
+  toggle: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <div className="sv-settings-section">
+      <h3>
+        <button
+          type="button"
+          id={id + "-toggle"}
+          aria-controls={id}
+          aria-expanded={expanded}
+          onClick={toggle}
+        >
+          {title}
+          <ChevronDown aria-hidden="true" />
+        </button>
+      </h3>
+      <section
+        id={id}
+        aria-labelledby={id + "-toggle"}
+        className="sv-inspect sv-settings-body"
+        hidden={!expanded}
+      >
+        {children}
+      </section>
+    </div>
+  );
+}
+
 export function VideoEditor({
   value,
   assets,
@@ -116,15 +177,21 @@ export function VideoEditor({
   host,
   onExport,
   musicLibrary = [],
+  emptyPhotoState,
   theme = "simple-post",
   renderMode = "backend",
   defaultRenderEngine = "backend",
 }: VideoEditorProps) {
+  const canImportPhotos = Boolean(host.importPhotos || host.upload);
+  const supportsAudioUpload = Boolean(host.uploadAudio || host.upload);
   const nameId = useId();
   const panelId = useId();
-  const [mobilePanel, setMobilePanel] = useState<
-    "storyboard" | "shot" | "audio"
-  >("storyboard");
+  const [mobilePanel, setMobilePanel] = useState<"storyboard" | "settings">(
+    "storyboard",
+  );
+  const [openSettings, setOpenSettings] = useState<SettingsPanel | null>(
+    "framing",
+  );
   const layout = useRef<HTMLElement>(null);
   const timeline = useRef<HTMLDivElement>(null);
   const [importStatus, setImportStatus] = useState("");
@@ -176,7 +243,17 @@ export function VideoEditor({
   const drag = useRef<string | null>(null);
   const shot = value.shots.find((s) => s.id === selected) ?? value.shots[0];
   const index = value.shots.findIndex((s) => s.id === shot?.id);
-  const panel = mobilePanel === "shot" && !shot ? "storyboard" : mobilePanel;
+  const panel = mobilePanel;
+  const waitingForPhotos = !shot && emptyPhotoState != null;
+  const settings =
+    !shot && (openSettings === "motion" || openSettings === "text")
+      ? "framing"
+      : openSettings;
+  const settingsProps = (section: SettingsPanel) => ({
+    id: panelId + section,
+    expanded: settings === section,
+    toggle: () => setOpenSettings(settings === section ? null : section),
+  });
   useEffect(() => {
     const strip = timeline.current;
     const selectedButton = strip?.children[index];
@@ -279,7 +356,7 @@ export function VideoEditor({
     select(id);
   }
   async function addPhotos(files: FileList | File[]) {
-    if (!host.upload || !files.length) return;
+    if (!canImportPhotos || !files.length) return;
     if (files.length + latest.current.shots.length > MAX_SHOTS) {
       setError("A cut can contain up to 12 photos.");
       return;
@@ -287,12 +364,22 @@ export function VideoEditor({
     setUploading(true);
     setError("");
     try {
+      if (host.importPhotos) {
+        setImportStatus("Importing photos…");
+        const project = await host.importPhotos(Array.from(files));
+        change(project);
+        select(project.shots[0]?.id);
+        setMode("photo");
+        setMobilePanel("storyboard");
+        return;
+      }
+      const upload = host.upload!;
       const added: Shot[] = [];
       const failed: string[] = [];
       for (const [index, file] of Array.from(files).entries()) {
         setImportStatus(`Importing photo ${index + 1} of ${files.length}`);
         try {
-          const a = await host.upload(file);
+          const a = await upload(file);
           // getRandomValues is also available on local-network HTTP origins.
           const id = Array.from(
             crypto.getRandomValues(new Uint8Array(16)),
@@ -335,13 +422,13 @@ export function VideoEditor({
     });
   }
   async function audioFile(kind: "music" | "voiceover", file: File) {
-    if (!host.upload) return;
+    if (!host.uploadAudio && !host.upload) return;
     setUploading(true);
     try {
       addTrack(
         kind,
-        await host.upload(file),
-        kind === "music" ? file.name : undefined,
+        await (host.uploadAudio ? host.uploadAudio(file) : host.upload!(file)),
+        kind === "music" ? file.name.slice(0, 300) : undefined,
       );
     } catch (e) {
       setError((e as Error).message);
@@ -406,15 +493,7 @@ export function VideoEditor({
     const update = (patch: Partial<Track>) =>
       track && change({ ...value, [kind]: { ...track, ...patch } });
     return (
-      <section className="sv-inspect">
-        <h3>
-          {kind === "music" ? (
-            <Music2 aria-hidden="true" />
-          ) : (
-            <Mic aria-hidden="true" />
-          )}
-          {title}
-        </h3>
+      <>
         {kind === "music" && musicLibrary.length > 0 && (
           <label>
             Music library
@@ -499,14 +578,16 @@ export function VideoEditor({
             )}
           </>
         ) : null}
-        {host.upload && (
+        {(host.uploadAudio || host.upload) && (
           <label className="sv-file">
             <Upload aria-hidden="true" />
-            {track ? "Replace audio" : "Choose audio file"}
+            {track
+              ? "Replace " + title.toLowerCase()
+              : "Add " + title.toLowerCase()}
             <input
               aria-label={"Upload " + title.toLowerCase()}
               type="file"
-              accept="audio/*"
+              accept="audio/*,.wav,.mp3,.m4a"
               disabled={uploading}
               onChange={(e) => {
                 const f = e.target.files?.[0];
@@ -516,12 +597,12 @@ export function VideoEditor({
             />
           </label>
         )}
-      </section>
+      </>
     );
   }
   return (
     <div className="sv-editor" data-sv-theme={theme}>
-      <header className="sv-top">
+      <header className="sv-top" inert={waitingForPhotos}>
         <div className="sv-brand">
           <span className="sv-mark">
             <Clapperboard aria-hidden="true" />
@@ -617,25 +698,6 @@ export function VideoEditor({
           <div className="sv-preview-region">
             <div className="sv-viewhead sv-preview-head">
               <h2 className="sv-section-title">Preview</h2>
-              <label className="sv-ratio">
-                <span>Aspect ratio</span>
-                <select
-                  aria-label="Aspect ratio"
-                  value={ratio}
-                  onChange={(e) =>
-                    change({
-                      ...value,
-                      aspectRatio: e.target.value as AspectRatio,
-                    })
-                  }
-                >
-                  {aspectRatios.map((ratio) => (
-                    <option key={ratio} value={ratio}>
-                      {ratio}
-                    </option>
-                  ))}
-                </select>
-              </label>
               {shot && (
                 <div className="sv-tabs">
                   <button
@@ -674,31 +736,39 @@ export function VideoEditor({
                 if (!uploading) void addPhotos(files);
               }}
             >
-              <div className="sv-empty">
-                <div className="sv-prints" aria-hidden="true">
-                  <i />
-                  <i />
-                  <i />
+              {emptyPhotoState ?? (
+                <div className="sv-empty">
+                  <div className="sv-prints" aria-hidden="true">
+                    <i />
+                    <i />
+                    <i />
+                  </div>
+                  <div className="sv-invitation">
+                    <h2>Start with your photos</h2>
+                    <p>
+                      {canImportPhotos
+                        ? "Add up to 12 photos in playback order."
+                        : "Select photos in your library to start a cut."}
+                    </p>
+                    {canImportPhotos && (
+                      <button
+                        className="sv-primary"
+                        onClick={() => photoInput.current?.click()}
+                        disabled={uploading}
+                      >
+                        <ImagePlus aria-hidden="true" />
+                        Choose photos
+                      </button>
+                    )}
+                  </div>
                 </div>
-                <div className="sv-invitation">
-                  <h2>Start with your photos</h2>
-                  <p>
-                    {host.upload
-                      ? "Add up to 12 photos in playback order."
-                      : "Select photos in your library to start a cut."}
-                  </p>
-                  {host.upload && (
-                    <button
-                      className="sv-primary"
-                      onClick={() => photoInput.current?.click()}
-                      disabled={uploading}
-                    >
-                      <ImagePlus aria-hidden="true" />
-                      {importStatus || "Choose photos"}
-                    </button>
-                  )}
+              )}
+              {importStatus && (
+                <div className="sv-preview-loading" role="status">
+                  <LoaderCircle aria-hidden="true" />
+                  {importStatus}
                 </div>
-              </div>
+              )}
             </EditorPreview>
             <div
               className="sv-mobile-nav"
@@ -708,14 +778,12 @@ export function VideoEditor({
               {(
                 [
                   ["storyboard", "Storyboard", Clapperboard],
-                  ["shot", "Shot settings", SlidersHorizontal],
-                  ["audio", "Audio", Music2],
+                  ["settings", "Settings", SlidersHorizontal],
                 ] as const
               ).map(([key, label, Icon]) => (
                 <button
                   key={key}
                   type="button"
-                  disabled={key === "shot" && !shot}
                   aria-pressed={panel === key}
                   aria-controls={panelId + key}
                   onClick={() => {
@@ -737,6 +805,7 @@ export function VideoEditor({
             className="sv-storyboard"
             id={panelId + "storyboard"}
             aria-label="Storyboard"
+            inert={waitingForPhotos}
           >
             <div className="sv-viewhead">
               <h2 className="sv-section-title">
@@ -756,7 +825,7 @@ export function VideoEditor({
                     Clear project
                   </button>
                 )}
-                {host.upload && value.shots.length > 0 && (
+                {canImportPhotos && value.shots.length > 0 && (
                   <button
                     disabled={uploading || value.shots.length >= MAX_SHOTS}
                     onClick={() => photoInput.current?.click()}
@@ -782,7 +851,7 @@ export function VideoEditor({
             />
             <div className="sv-timeline" ref={timeline}>
               {!value.shots.length &&
-                (host.upload ? (
+                (canImportPhotos ? (
                   <button
                     className="sv-timeline-add"
                     disabled={uploading}
@@ -864,22 +933,44 @@ export function VideoEditor({
             )}
           </section>
         </section>
-        <aside>
-          <section
-            className="sv-shot-settings"
-            id={panelId + "shot"}
-            aria-label="Shot settings"
+        <aside
+          id={panelId + "settings"}
+          aria-label="Video settings"
+          inert={waitingForPhotos}
+        >
+          <div className="sv-viewhead">
+            <h2 className="sv-section-title">Settings</h2>
+            {shot && (
+              <small>
+                {index + 1} of {value.shots.length}
+              </small>
+            )}
+          </div>
+          <SettingsSection
+            title="Framing & timing"
+            {...settingsProps("framing")}
           >
-            <div className="sv-viewhead">
-              <h2 className="sv-section-title">Shot settings</h2>
-              {shot && (
-                <small>
-                  {index + 1} of {value.shots.length}
-                </small>
-              )}
-            </div>
-            {shot ? (
-              <ShotInspector
+            <label>
+              <span>Aspect ratio</span>
+              <select
+                aria-label="Aspect ratio"
+                value={ratio}
+                onChange={(e) =>
+                  change({
+                    ...value,
+                    aspectRatio: e.target.value as AspectRatio,
+                  })
+                }
+              >
+                {aspectRatios.map((ratio) => (
+                  <option key={ratio} value={ratio}>
+                    {ratio}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {shot && (
+              <ShotFraming
                 shot={shot}
                 patch={patch}
                 editingCrop={editingCrop}
@@ -888,69 +979,82 @@ export function VideoEditor({
                     ? () => setMode(editingCrop ? "photo" : "crop")
                     : undefined
                 }
-                applyToAll={() =>
-                  change({
-                    ...value,
-                    shots: value.shots.map((s) => ({
-                      ...s,
-                      frames: shot.frames,
-                      direction: shot.direction,
-                      intensity: shot.intensity,
-                      zoom: shot.zoom,
-                      pan: shot.pan,
-                      fit: shot.fit,
-                    })),
-                  })
-                }
               />
-            ) : (
-              <p className="sv-hint">
-                <SlidersHorizontal aria-hidden="true" />
-                Add a photo to edit its timing and motion.
-              </p>
             )}
-          </section>
-          <section
-            className="sv-audio-settings"
-            id={panelId + "audio"}
-            aria-label="Audio"
-          >
-            {trackControls("music", "Music")}
-            {trackControls("voiceover", "Voiceover")}
-            {host.narrate && (
-              <details className="sv-inspect">
-                <summary>Generate AI voiceover</summary>
-                <label>
-                  Script
-                  <textarea
-                    value={script}
-                    maxLength={2000}
-                    onChange={(e) => setScript(e.target.value)}
-                  />
-                </label>
-                <label>
-                  Voice
-                  <select
-                    value={voice}
-                    onChange={(e) =>
-                      setVoice(e.target.value as Speech["voice"])
-                    }
+          </SettingsSection>
+          {shot && (
+            <>
+              <SettingsSection
+                title="Camera motion"
+                {...settingsProps("motion")}
+              >
+                <ShotMotion
+                  shot={shot}
+                  patch={patch}
+                  applyToAll={() =>
+                    change({
+                      ...value,
+                      shots: value.shots.map((s) => ({
+                        ...s,
+                        frames: shot.frames,
+                        direction: shot.direction,
+                        intensity: shot.intensity,
+                        zoom: shot.zoom,
+                        pan: shot.pan,
+                        fit: shot.fit,
+                      })),
+                    })
+                  }
+                />
+              </SettingsSection>
+              <SettingsSection title="Text overlay" {...settingsProps("text")}>
+                <ShotText shot={shot} patch={patch} />
+              </SettingsSection>
+            </>
+          )}
+          {(supportsAudioUpload || musicLibrary.length > 0 || value.music) && (
+            <SettingsSection title="Music" {...settingsProps("music")}>
+              {trackControls("music", "Music")}
+            </SettingsSection>
+          )}
+          {(supportsAudioUpload || host.narrate || value.voiceover) && (
+            <SettingsSection title="Voiceover" {...settingsProps("voiceover")}>
+              {trackControls("voiceover", "Voiceover")}
+              {host.narrate && (
+                <details className="sv-inspect">
+                  <summary>Generate AI voiceover</summary>
+                  <label>
+                    Script
+                    <textarea
+                      value={script}
+                      maxLength={2000}
+                      onChange={(e) => setScript(e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    Voice
+                    <select
+                      value={voice}
+                      onChange={(e) =>
+                        setVoice(e.target.value as Speech["voice"])
+                      }
+                    >
+                      {voices.map((v) => (
+                        <option key={v}>{v}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <p>Uses your OpenAI API key. The voice is AI-generated.</p>
+                  <button
+                    disabled={uploading || !script.trim()}
+                    onClick={() => void speak()}
                   >
-                    {voices.map((v) => (
-                      <option key={v}>{v}</option>
-                    ))}
-                  </select>
-                </label>
-                <p>Uses your OpenAI API key. The voice is AI-generated.</p>
-                <button
-                  disabled={uploading || !script.trim()}
-                  onClick={() => void speak()}
-                >
-                  {uploading ? "Working…" : "Generate voiceover"}
-                </button>
-              </details>
-            )}
-          </section>
+                    {uploading ? "Working…" : "Generate voiceover"}
+                  </button>
+                </details>
+              )}
+            </SettingsSection>
+          )}
         </aside>
       </main>
     </div>
