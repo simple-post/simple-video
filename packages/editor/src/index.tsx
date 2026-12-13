@@ -78,7 +78,11 @@ export interface VideoHost {
     onProgress: (message: string) => void,
   ): Promise<string>;
   upload?(file: File): Promise<EditorAsset>;
-  /** Import an ordered selection together when the host creates a whole project at once. */
+  /**
+   * Import an ordered selection together when the host creates a whole project at once.
+   * The editor calls this only while the project has no shots, because the returned
+   * project replaces the current one. Later additions use `upload`.
+   */
   importPhotos?(files: File[]): Promise<VideoProject>;
   uploadAudio?(file: File): Promise<EditorAsset>;
   narrate?(input: Speech): Promise<EditorAsset>;
@@ -356,7 +360,10 @@ export function VideoEditor({
     select(id);
   }
   async function addPhotos(files: FileList | File[]) {
-    if (!canImportPhotos || !files.length) return;
+    // importPhotos returns a whole project, so it may only start an empty one.
+    const importWhole =
+      Boolean(host.importPhotos) && latest.current.shots.length === 0;
+    if (!(importWhole || host.upload) || !files.length) return;
     if (files.length + latest.current.shots.length > MAX_SHOTS) {
       setError("A cut can contain up to 12 photos.");
       return;
@@ -364,9 +371,9 @@ export function VideoEditor({
     setUploading(true);
     setError("");
     try {
-      if (host.importPhotos) {
+      if (importWhole) {
         setImportStatus("Importing photos…");
-        const project = await host.importPhotos(Array.from(files));
+        const project = await host.importPhotos!(Array.from(files));
         change(project);
         select(project.shots[0]?.id);
         setMode("photo");
@@ -825,7 +832,7 @@ export function VideoEditor({
                     Clear project
                   </button>
                 )}
-                {canImportPhotos && value.shots.length > 0 && (
+                {host.upload && value.shots.length > 0 && (
                   <button
                     disabled={uploading || value.shots.length >= MAX_SHOTS}
                     onClick={() => photoInput.current?.click()}
