@@ -1,7 +1,7 @@
 import WebSocket from "ws";
 import { speechSchema, type Speech } from "@simple-post/video-core";
 import { loadSavedKey } from "./auth.js";
-export const speechModel = "gpt-realtime-2.1-mini";
+export const speechModel = "gpt-realtime-2.1";
 type Connect = (key: string) => WebSocket;
 
 export async function generateNarration(
@@ -11,6 +11,7 @@ export async function generateNarration(
       headers: { Authorization: "Bearer " + key },
       handshakeTimeout: 15000,
     }),
+  maxSeconds = 180,
 ): Promise<Buffer> {
   const { text, voice } = speechSchema.parse(input);
   await loadSavedKey();
@@ -82,8 +83,14 @@ export async function generateNarration(
         if (event.type === "response.output_audio.delta") {
           const pcm = Buffer.from(event.delta, "base64");
           bytes += pcm.length;
-          if (bytes > 24_000 * 2 * 180)
-            return fail("Narration exceeded the maximum video duration.");
+          if (bytes > 24_000 * 2 * maxSeconds) {
+            clearTimeout(timer);
+            reject(
+              new RangeError("Narration exceeded the maximum video duration."),
+            );
+            socket.terminate();
+            return;
+          }
           chunks.push(pcm);
         }
         if (event.type === "response.done") {

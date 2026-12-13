@@ -44,6 +44,8 @@ export type EditorAsset = {
   name: string;
   url: string;
   thumbnailUrl?: string;
+  /** Optional bytes for local audio editing when the browser cannot fetch its URL. */
+  file?: Blob;
 };
 export type VideoResult = {
   url: string;
@@ -101,6 +103,8 @@ export interface VideoEditorProps {
   musicLibrary?: readonly EditorAsset[];
   /** A host can show import progress or a retry in the empty preview. */
   emptyPhotoState?: ReactNode;
+  /** Optional monthly AI voiceover allowance in minutes shown in the voiceover panel. */
+  narrationLimit?: number;
   value: VideoProject;
   assets: Readonly<Record<string, EditorAsset>>;
   onChange: (project: VideoProject) => void;
@@ -182,6 +186,7 @@ export function VideoEditor({
   onExport,
   musicLibrary = [],
   emptyPhotoState,
+  narrationLimit,
   theme = "simple-post",
   renderMode = "backend",
   defaultRenderEngine = "backend",
@@ -1051,7 +1056,12 @@ export function VideoEditor({
                       ))}
                     </select>
                   </label>
-                  <p>Uses your OpenAI API key. The voice is AI-generated.</p>
+                  <p>
+                    {narrationLimit
+                      ? `Up to ${narrationLimit} minutes per calendar month.`
+                      : "Uses your OpenAI API key."}{" "}
+                    The voice is AI-generated.
+                  </p>
                   <button
                     disabled={uploading || !script.trim()}
                     onClick={() => void speak()}

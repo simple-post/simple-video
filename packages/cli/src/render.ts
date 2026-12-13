@@ -283,6 +283,9 @@ export async function renderScene(
     await encodeParallax(panels, motionVideo, frames, textFile, temporary, {
       direction: scene.panDirection,
       zoomIntro: scene.zoomIntro,
+      camera: scene.camera
+        ? cameraFilter(scene.camera, width, height, fps, frames, 1)
+        : undefined,
     });
     const { rename } = await import("node:fs/promises");
     await rename(temporary, output);

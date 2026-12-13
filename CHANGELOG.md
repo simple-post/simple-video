@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.0 — 2026-12-13
+
+- Added caption styles (`band`, `outline`, `card`, `title`), sidebar settings accordion, live preview polish, inline import progress, `emptyPhotoState`, `importPhotos`, `narrationLimit`, and `EditorAsset.file` support for sandboxed browser audio mixing.
+- Added explicit `parallaxEngine` selection on `renderProject` and camera zoom/pan support in CPU parallax rendering.
+- Updated OpenAI narration to `gpt-realtime-2.1` and added a configurable `maxSeconds` limit that stops with `RangeError` when exceeded.
+
 ## 1.2.0 — 2026-12-03
 
 - Export H.264 MP4s directly in the browser with WebGL 2 and WebCodecs. Browser exports include captions, music and voiceover and return an MP4 Blob to the host.

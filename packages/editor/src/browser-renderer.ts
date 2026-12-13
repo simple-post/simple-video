@@ -124,16 +124,23 @@ async function mixAudio(
   );
   for (const track of [project.music, project.voiceover]) {
     if (!track) continue;
-    const response = await fetch(assetUrl(assets, track.assetId), { signal });
-    if (!response.ok)
-      throw Error("Could not load the audio file for browser export.");
-    const buffer = await audio
-      .decodeAudioData(await response.arrayBuffer())
-      .catch(() => {
-        throw Error(
-          "This browser could not decode the audio file. Try a WAV or MP3.",
-        );
-      });
+    const file = Object.hasOwn(assets, track.assetId)
+      ? assets[track.assetId]?.file
+      : undefined;
+    let bytes: ArrayBuffer;
+    if (file) {
+      bytes = await file.arrayBuffer();
+    } else {
+      const response = await fetch(assetUrl(assets, track.assetId), { signal });
+      if (!response.ok)
+        throw Error("Could not load the audio file for browser export.");
+      bytes = await response.arrayBuffer();
+    }
+    const buffer = await audio.decodeAudioData(bytes).catch(() => {
+      throw Error(
+        "This browser could not decode the audio file. Try a WAV or MP3.",
+      );
+    });
     signal.throwIfAborted();
     if (track.startSeconds >= buffer.duration)
       throw Error("Choose an audio file with an excerpt inside its duration.");

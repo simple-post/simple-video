@@ -30,6 +30,7 @@ export type RenderOptions = {
   files: Readonly<Record<string, string>>;
   root: string;
   profile: Profile;
+  parallaxEngine?: "cpu" | "depthflow";
   progress?: (shot: number, total: number) => void;
   onStage?: (message: string) => void;
 };
@@ -150,6 +151,8 @@ export async function renderProject(
             : ("pan" as const),
           parallaxFit: shot.fit,
           parallaxIntensity: shot.intensity,
+          parallaxEngine: options.parallaxEngine ?? spec.video.parallaxEngine,
+          parallaxStrength: shot.intensity / 2,
         };
         clips.push(
           await renderScene(
