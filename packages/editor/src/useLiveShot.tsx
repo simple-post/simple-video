@@ -1,11 +1,28 @@
 import { Pause, Play } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { FPS, type Shot } from "@simple-post/video-core";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
+import { captionAppearance, FPS, type Shot } from "@simple-post/video-core";
 import type { VideoHost } from "./index.js";
 import { liveCamera, loadTexture } from "./live-camera.js";
 
 function LiveCaption({ shot }: { shot: Shot }) {
   const band = useRef<HTMLDivElement>(null);
+  const preset = captionAppearance[shot.captionStyle ?? "band"];
+  const style = {
+    "--sv-caption-background": preset.background ?? "transparent",
+    "--sv-caption-color": preset.color,
+    "--sv-caption-font": preset.serif ? "Georgia, serif" : "Arial, sans-serif",
+    "--sv-caption-size": `${preset.scale * 100}cqmin`,
+    "--sv-caption-stroke": preset.stroke ?? "transparent",
+    "--sv-caption-stroke-width": preset.stroke
+      ? `${preset.scale * 9}cqmin`
+      : "0",
+  } as CSSProperties;
   useLayoutEffect(() => {
     const element = band.current!;
     const fit = () => {
@@ -22,12 +39,14 @@ function LiveCaption({ shot }: { shot: Shot }) {
     const observer = new ResizeObserver(fit);
     observer.observe(element.parentElement!);
     return () => observer.disconnect();
-  }, [shot.caption]);
+  }, [shot.caption, preset]);
   return (
     <div
       ref={band}
       className="sv-live-caption"
       data-position={shot.captionPosition}
+      data-inset={preset.inset || undefined}
+      style={style}
     >
       {shot.caption.trim()}
     </div>
@@ -179,6 +198,7 @@ export function useLiveShot(
     enabled,
     failure,
     photoReady,
+    ready,
     status: !photoReady
       ? "Loading photo for live preview"
       : !ready

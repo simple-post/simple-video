@@ -298,23 +298,14 @@
 .sv-preview-head .sv-section-title {
   margin-inline-end: auto;
 }
-.sv-ratio,
 .sv-crop-tools {
   display: flex;
   align-items: center;
   gap: 0.55rem;
 }
-.sv-ratio,
 .sv-crop-tools span {
   color: var(--_sv-muted);
   font-size: 0.78rem;
-}
-.sv-ratio select {
-  padding: 0.35rem 0.5rem;
-  border: 1px solid var(--_sv-border);
-  border-radius: 7px;
-  color: var(--_sv-text);
-  background: var(--_sv-control);
 }
 .sv-crop-tools {
   flex-wrap: wrap;
@@ -382,6 +373,51 @@
 .sv-frame video[aria-hidden="true"] {
   opacity: 0;
   pointer-events: none;
+}
+.sv-preview-loading {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 0.6rem;
+  padding: 1rem;
+  background: #0008;
+  color: white;
+  font-size: 0.875rem;
+  text-align: center;
+  pointer-events: none;
+}
+.sv-preview-loading svg {
+  width: 1.5rem;
+  height: 1.5rem;
+  animation: sv-preview-spin 0.9s linear infinite;
+}
+@keyframes sv-preview-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sv-preview-loading svg {
+    animation: none;
+  }
+}
+.sv-editor .sv-preview-fullscreen {
+  position: absolute;
+  z-index: 2;
+  inset-block-start: 0.5rem;
+  inset-inline-end: 0.5rem;
+  padding: 0;
+  width: 2.25rem;
+}
+.sv-editor .sv-monitor:fullscreen {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  background: black;
 }
 .sv-empty {
   display: flex;
@@ -497,24 +533,41 @@
   padding: 1rem 0;
   border-top: 1px solid var(--_sv-border);
 }
-.sv-motion {
+.sv-duration > span {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.sv-duration input {
+  width: 5.25rem;
+  margin-top: 0;
+  text-align: end;
+}
+.sv-parallax-direction {
   display: grid;
-  gap: 0.65rem;
-  min-width: 0;
-  margin: 0.15rem 0;
-  padding: 0.65rem 0.75rem 0.8rem;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 0.4rem;
+}
+.sv-depth-info {
+  position: relative;
+}
+.sv-depth-info button {
+  padding: 0.4rem;
+}
+.sv-depth-info [role="tooltip"] {
+  position: absolute;
+  z-index: 4;
+  inset-block-end: calc(100% + 0.35rem);
+  inset-inline-end: 0;
+  width: min(13.5rem, 75cqw);
+  padding: 0.55rem 0.7rem;
   border: 1px solid var(--_sv-border);
-  border-radius: 7px;
-}
-.sv-motion legend {
-  padding: 0 0.35rem;
-  font-weight: 600;
-  font-size: 0.79rem;
-}
-.sv-depth-hint {
-  color: var(--_sv-muted);
-  font-size: 0.73rem;
-  line-height: 1.45;
+  border-radius: 8px;
+  background: var(--_sv-panel);
+  color: var(--_sv-text);
+  font-size: 0.75rem;
+  box-shadow: 0 3px 12px #0005;
 }
 .sv-motion-pair {
   display: grid;
@@ -532,21 +585,15 @@
 .sv-status span:last-child {
   flex-shrink: 0;
 }
-.sv-inspect h3 {
-  display: flex;
-  gap: 0.55rem;
-  align-items: center;
-  font-size: 0.94rem;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-}
-.sv-inspect h3 svg {
-  color: var(--_sv-muted);
-}
 .sv-inspect label:not(.sv-file) {
   display: block;
   font-size: 0.79rem;
   font-weight: 500;
+}
+.sv-inspect label.sv-duration {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
 }
 .sv-inspect label span {
   float: right;
@@ -629,6 +676,28 @@
 .sv-mobile-nav {
   display: none;
 }
+.sv-settings-section {
+  border-top: 1px solid var(--_sv-border);
+}
+.sv-settings-section > h3 > button {
+  width: 100%;
+  justify-content: space-between;
+  padding-inline: 0.1rem;
+  border-color: transparent;
+  background: transparent;
+  text-align: start;
+}
+.sv-settings-section > h3 > button[aria-expanded="true"] > svg {
+  transform: rotate(180deg);
+  color: var(--_sv-accent);
+}
+.sv-settings-body {
+  padding: 0.25rem 0.1rem 0.85rem;
+  border-top: 0;
+}
+.sv-settings-body[hidden] {
+  display: none;
+}
 .sv-storyboard .sv-viewhead {
   flex-wrap: wrap;
 }
@@ -696,8 +765,7 @@
     gap: 0.4rem;
     margin-bottom: 0.35rem;
   }
-  .sv-preview-head .sv-section-title,
-  .sv-ratio span {
+  .sv-preview-head .sv-section-title {
     display: none;
   }
   .sv-preview-head .sv-tabs {
@@ -730,9 +798,7 @@
     color: var(--_sv-text);
   }
   .sv-layout:not([data-panel="storyboard"]) .sv-storyboard,
-  .sv-layout[data-panel="storyboard"] aside,
-  .sv-layout:not([data-panel="shot"]) .sv-shot-settings,
-  .sv-layout:not([data-panel="audio"]) .sv-audio-settings {
+  .sv-layout[data-panel="storyboard"] aside {
     display: none;
   }
   .sv-timeline {
@@ -749,9 +815,6 @@
     gap: 0.2rem 0.65rem;
     padding: 0.45rem 0.1rem 0.25rem;
   }
-  .sv-audio-settings > :first-child {
-    border-top: 0;
-  }
   .sv-layout aside {
     padding: 0.6rem 0.75rem;
   }
@@ -759,8 +822,7 @@
   .sv-inspect :is(input:not([type="file"]), textarea) {
     min-height: 44px;
   }
-  .sv-inspect :is(input:not([type="file"]), select, textarea),
-  .sv-ratio select {
+  .sv-inspect :is(input:not([type="file"]), select, textarea) {
     font-size: 16px;
   }
   .sv-inspect summary {
@@ -878,8 +940,7 @@
   .sv-inspect :is(input:not([type="file"]), textarea) {
     min-height: 44px;
   }
-  .sv-inspect :is(input:not([type="file"]), select, textarea),
-  .sv-ratio select {
+  .sv-inspect :is(input:not([type="file"]), select, textarea) {
     font-size: 16px;
   }
 }
@@ -916,13 +977,21 @@
   max-height: 76cqh;
   overflow: hidden;
   box-sizing: border-box;
-  background: #0009;
-  color: white;
-  font:
-    bold 6.02cqmin/1.16 Arial,
-    sans-serif;
+  background: var(--sv-caption-background);
+  color: var(--sv-caption-color);
+  font-family: var(--sv-caption-font);
+  font-size: var(--sv-caption-size);
+  font-weight: bold;
+  line-height: 1.16;
+  -webkit-text-stroke: var(--sv-caption-stroke-width) var(--sv-caption-stroke);
+  paint-order: stroke fill;
   text-align: center;
   overflow-wrap: anywhere;
+}
+.sv-live-caption[data-inset] {
+  inset-inline: 6%;
+  padding-inline: 4cqw;
+  border-radius: 2cqw;
 }
 .sv-live-caption[data-position="top"] {
   top: 12%;

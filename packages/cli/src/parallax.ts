@@ -185,6 +185,7 @@ export async function encodeParallax(
   output: string,
   options: {
     direction?: 1 | -1;
+    camera?: string;
     zoomIntro?: { duration: number; factor: number };
   } = {},
 ): Promise<void> {
@@ -209,7 +210,7 @@ export async function encodeParallax(
     "-i",
     textFile,
     "-filter_complex",
-    "[0:v][1:v]overlay=0:0:shortest=1,format=yuv420p[v]",
+    `${options.camera ? `[0:v]${options.camera}[camera];[camera]` : "[0:v]"}[1:v]overlay=0:0:shortest=1,format=yuv420p[v]`,
     "-map",
     "[v]",
     "-an",

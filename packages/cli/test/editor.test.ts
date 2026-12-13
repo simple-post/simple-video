@@ -16,8 +16,9 @@ import {
   type VideoProject,
 } from "@simple-post/video-core";
 import { command } from "../src/io.js";
-import { generateNarration } from "../src/narration.js";
-import { captionOverlay } from "../src/render.js";
+import { generateNarration, speechModel } from "../src/narration.js";
+import { captionOverlay, renderScene } from "../src/render.js";
+import { template } from "../src/spec.js";
 import { readRecipe } from "../src/project.js";
 
 test("stable shot IDs, frame-exact cut boundaries and duplicate asset occurrences", () => {
@@ -96,6 +97,59 @@ test("long editor captions wrap inside both edges of the vertical frame", async 
   }
 });
 
+test("positioned caption presets produce distinct overlays and keep the old default", async () => {
+  const shot = createShot("s", "image");
+  const scene = {
+    id: shot.id,
+    layout: "full" as const,
+    assets: [shot.assetId],
+    duration: 1,
+    caption: "An afternoon outside",
+    captionPosition: "bottom" as const,
+  };
+  const rendered = await Promise.all(
+    (["band", "outline", "card", "title"] as const).map(
+      async (captionStyle) => {
+        assert.ok(
+          videoProjectSchema.safeParse({
+            schemaVersion: 1,
+            name: "Cut",
+            shots: [{ ...shot, captionStyle }],
+          }).success,
+        );
+        return captionOverlay({ ...scene, captionStyle }, 360, 640);
+      },
+    ),
+  );
+  assert.equal(
+    new Set(rendered.map((overlay) => overlay.toString("base64"))).size,
+    4,
+  );
+  assert.deepEqual(rendered[0], await captionOverlay(scene, 360, 640));
+
+  const [outlined, card, title] = await Promise.all(
+    rendered
+      .slice(1)
+      .map((overlay) => sharp(overlay).ensureAlpha().raw().toBuffer()),
+  );
+  for (const [pixels, color] of [
+    [outlined!, [255, 255, 255]],
+    [card!, [255, 241, 216]],
+    [title!, [255, 244, 223]],
+  ] as const) {
+    assert.ok(
+      pixels.some(
+        (red, index) =>
+          index % 4 === 0 &&
+          red === color[0] &&
+          pixels[index + 1] === color[1] &&
+          pixels[index + 2] === color[2] &&
+          pixels[index + 3] === 255,
+      ),
+    );
+  }
+});
+
 test("narration requests one audio response, assembles PCM WAV, and rejects incomplete takes", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "simple-video-speech-"));
   const oldKey = process.env.OPENAI_API_KEY;
@@ -150,6 +204,103 @@ test("narration requests one audio response, assembles PCM WAV, and rejects inco
   assert.match(info, /pcm_s16le/);
   completed = false;
   await assert.rejects(generateNarration(speech, connect), /complete audio/);
+});
+
+test("narration uses full Realtime and stops with RangeError past maxSeconds", async (t) => {
+  assert.equal(speechModel, "gpt-realtime-2.1");
+  const oldKey = process.env.OPENAI_API_KEY;
+  process.env.OPENAI_API_KEY = "fixture-test";
+  t.after(() => {
+    if (oldKey === undefined) delete process.env.OPENAI_API_KEY;
+    else process.env.OPENAI_API_KEY = oldKey;
+  });
+  const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+  await once(server, "listening");
+  t.after(() => new Promise<void>((r) => server.close(() => r())));
+  const addr = server.address();
+  assert.ok(typeof addr === "object" && addr);
+  let terminated = false;
+  const connect = () => {
+    const socket = new WebSocket("ws://127.0.0.1:" + addr.port);
+    const originalTerminate = socket.terminate.bind(socket);
+    socket.terminate = () => {
+      terminated = true;
+      originalTerminate();
+    };
+    return socket;
+  };
+  server.on("connection", (s) =>
+    s.on("message", () => {
+      s.send(
+        JSON.stringify({
+          type: "response.output_audio.delta",
+          delta: Buffer.alloc(48_002).toString("base64"),
+        }),
+      );
+    }),
+  );
+  await assert.rejects(
+    generateNarration({ text: "Hello.", voice: "marin" }, connect, 1),
+    RangeError,
+  );
+  assert.equal(terminated, true);
+});
+
+test("CPU parallax composes camera zoom and pan moves", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "simple-video-cpu-camera-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const photo = join(root, "photo.png");
+  const depthPng = await sharp({
+    create: { width: 120, height: 120, channels: 3, background: "#808080" },
+  })
+    .png()
+    .toBuffer();
+  await sharp(
+    Buffer.from(
+      '<svg width="120" height="120"><rect width="120" height="120" fill="#102030"/><rect x="40" y="40" width="40" height="40" fill="#ffffff"/></svg>',
+    ),
+  )
+    .png()
+    .toFile(photo);
+  const spec = template("story");
+  spec.video = {
+    ...spec.video,
+    width: 120,
+    height: 120,
+    fps: 30,
+    motion: "parallax",
+    parallaxEngine: "cpu",
+    parallaxStrength: 0.04,
+  };
+  const clip = await renderScene(
+    {
+      id: "cpu-cam",
+      assets: ["photo"],
+      layout: "full",
+      duration: 0.5,
+      caption: "",
+      captionPosition: "bottom",
+      panDirection: 1,
+      camera: { zoom: 0.25, panX: 0.1, panY: 0 },
+    },
+    { photo },
+    spec,
+    root,
+    async () => depthPng,
+  );
+  const info = JSON.parse(
+    await command("ffprobe", [
+      "-v",
+      "error",
+      "-show_streams",
+      "-of",
+      "json",
+      clip,
+    ]),
+  );
+  assert.equal(info.streams[0].width, 120);
+  assert.equal(info.streams[0].height, 120);
+  assert.equal(Number(info.streams[0].nb_frames), 15);
 });
 
 test("an agent image initializes and renders a narrated legacy recipe with no API credential", async (t) => {

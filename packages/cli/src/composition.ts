@@ -30,6 +30,7 @@ export type RenderOptions = {
   files: Readonly<Record<string, string>>;
   root: string;
   profile: Profile;
+  parallaxEngine?: "cpu" | "depthflow";
   progress?: (shot: number, total: number) => void;
   onStage?: (message: string) => void;
 };
@@ -130,6 +131,7 @@ export async function renderProject(
           duration: shot.frames / FPS,
           caption: shot.caption,
           captionPosition: shot.captionPosition,
+          ...(shot.captionStyle && { captionStyle: shot.captionStyle }),
           ...(shot.fit === "cover" && shot.cropPosition
             ? { cropPosition: shot.cropPosition }
             : {}),
@@ -149,6 +151,8 @@ export async function renderProject(
             : ("pan" as const),
           parallaxFit: shot.fit,
           parallaxIntensity: shot.intensity,
+          parallaxEngine: options.parallaxEngine ?? spec.video.parallaxEngine,
+          parallaxStrength: shot.intensity / 2,
         };
         clips.push(
           await renderScene(

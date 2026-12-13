@@ -1,4 +1,8 @@
-import type { CameraMove } from "@simple-post/video-core";
+import {
+  captionStyles,
+  type CameraMove,
+  type CaptionStyle,
+} from "@simple-post/video-core";
 import type { CropPosition } from "@simple-post/video-core";
 import { z } from "zod";
 import {
@@ -16,7 +20,7 @@ const shot = z
     duration: z.number().min(0.5).max(15),
     captionPosition: z.enum(["top", "bottom"]).optional(),
     referencePrevious: z.boolean().optional(),
-    captionStyle: z.literal("confession").optional(),
+    captionStyle: z.enum(["confession", ...captionStyles]).optional(),
   })
   .strict();
 const common = {
@@ -217,7 +221,7 @@ export type Scene = {
   captionPosition?: "top" | "bottom";
   cropPosition?: CropPosition;
   camera?: CameraMove;
-  captionStyle?: "classic-count" | "confession";
+  captionStyle?: "classic-count" | "confession" | CaptionStyle;
   panDirection?: 1 | -1;
   zoomIntro?: { duration: number; factor: number };
 };
