@@ -1,13 +1,21 @@
 name: Check CLI
 on:
-  push:
   pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 jobs:
   credential-stores:
     uses: ./.github/workflows/credential-stores.yml
   test:
+    timeout-minutes: 30
     strategy:
       matrix:
         os: [ubuntu-latest, macos-latest]
@@ -33,7 +41,10 @@ jobs:
         run: |
           command -v google-chrome || npx playwright-core install --with-deps chrome
           npm run test:preview
-      - run: npm run check
+      # npm test already builds video-core and video-editor on both platforms.
+      - name: Check CLI and playground types
+        run: npm run check -w @simple-post/video && npm run check -w video-playground
       - run: npm run format:check
+        if: runner.os == 'Linux'
       - run: npm run check:package
       - run: node bin/run.js setup --dry-run --json --no-input
