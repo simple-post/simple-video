@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.0 — 2026-12-17
+
+- Added the optional `showExport` prop for hosts that save video projects and render them later.
+
 ## 1.3.0 — 2026-12-13
 
 - Added caption styles (`band`, `outline`, `card`, `title`), sidebar settings accordion, live preview polish, inline import progress, `emptyPhotoState`, `importPhotos`, `narrationLimit`, and `EditorAsset.file` support for sandboxed browser audio mixing.
