@@ -1,5 +1,7 @@
 # Photo editor, browser playground and narration
 
+Embedded editors can pass `showExport={false}` to `VideoEditor` when the host saves a project for later rendering. This hides Export MP4 and Download MP4 while keeping Full cut preview available. Standalone export is enabled by default.
+
 ## Start the playground
 
 From a checkout, run `npm ci` and `npm run dev` with Node.js 24+, FFmpeg and ffprobe on PATH. Open the printed address, normally `http://127.0.0.1:4173`. On later runs `npm run playground` starts the built app. For real depth parallax, use the same [renderer setup](setup.md) as the CLI. Set **Parallax direction** to **Off** to try zoom, pan or a still shot before installing DepthFlow. The server never substitutes another motion engine.

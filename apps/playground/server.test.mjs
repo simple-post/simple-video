@@ -337,3 +337,25 @@ test("depth requests share work, reuse the saved texture after restart, and acce
   assert.equal((await (await requestDepth(a.id)).json()).url, job.url);
   assert.equal(calls, 1);
 });
+
+test("host-managed cuts can hide MP4 export independently of preview", async () => {
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { VideoEditor } = await import("@simple-post/video-editor");
+  const { createEmptyProject } = await import("@simple-post/video-core");
+  const render = (showExport) =>
+    renderToStaticMarkup(
+      createElement(VideoEditor, {
+        value: { ...createEmptyProject(), shots: [createShot("first", "a")] },
+        assets: { a: { id: "a", name: "A", url: "https://example.org/a.jpg" } },
+        host: {},
+        onChange() {},
+        renderMode: "browser",
+        showExport,
+      }),
+    );
+  assert.match(render(), /Export MP4/);
+  const embedded = render(false);
+  assert.doesNotMatch(embedded, /Export MP4|Download MP4/);
+  assert.match(embedded, /Full cut/);
+});

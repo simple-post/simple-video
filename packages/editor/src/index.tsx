@@ -109,6 +109,8 @@ export interface VideoEditorProps {
   assets: Readonly<Record<string, EditorAsset>>;
   onChange: (project: VideoProject) => void;
   host: VideoHost;
+  /** Hide standalone MP4 actions when a host saves the cut for later rendering. */
+  showExport?: boolean;
   onExport?: (video: VideoResult, project: VideoProject) => void;
 }
 export function VideoPlayer({
@@ -184,6 +186,7 @@ export function VideoEditor({
   onChange,
   host,
   onExport,
+  showExport = true,
   musicLibrary = [],
   emptyPhotoState,
   narrationLimit,
@@ -676,15 +679,17 @@ export function VideoEditor({
             <Undo2 aria-hidden="true" />
             <span>Undo</span>
           </button>
-          <button
-            className="sv-primary"
-            disabled={!shot || rendering || uploading || !value.name.trim()}
-            onClick={() => void exportVideo()}
-          >
-            <FileVideo aria-hidden="true" />
-            {rendering ? "Exporting…" : "Export MP4"}
-          </button>
-          {exported && (
+          {showExport && (
+            <button
+              className="sv-primary"
+              disabled={!shot || rendering || uploading || !value.name.trim()}
+              onClick={() => void exportVideo()}
+            >
+              <FileVideo aria-hidden="true" />
+              {rendering ? "Exporting…" : "Export MP4"}
+            </button>
+          )}
+          {showExport && exported && (
             <a href={exported.url} download={(value.name || "video") + ".mp4"}>
               <Download aria-hidden="true" />
               Download MP4
