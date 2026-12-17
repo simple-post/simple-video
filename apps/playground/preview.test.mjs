@@ -560,9 +560,7 @@ test(
     await page.getByRole("button", { name: "About parallax depth maps" }).tap();
     await page
       .getByRole("tooltip")
-      .getByText("The first parallax render saves a depth map", {
-        exact: false,
-      })
+      .filter({ hasText: "The first parallax render saves a depth map" })
       .waitFor();
     await showSettings(page, "Text overlay");
     await page.getByPlaceholder("Add a caption").fill("Take a closer look");
