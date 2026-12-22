@@ -73,11 +73,13 @@ export async function renderInBrowser(...args: Parameters<BrowserRenderer>) {
 
 export interface VideoHost {
   render?: RenderVideo;
-  /** URL of the grayscale depth image, aligned to the full photo, white nearest. */
+  /** Return a grayscale depth URL, or the layer atlas URL when lama is true. */
+  supportsLama?: boolean;
   prepareDepth?(
     assetId: string,
     signal: AbortSignal,
     onProgress: (message: string) => void,
+    lama?: boolean,
   ): Promise<string>;
   upload?(file: File): Promise<EditorAsset>;
   /**
@@ -733,7 +735,11 @@ export function VideoEditor({
               )}
             </div>
             <EditorPreview
-              key={engine + previewSubject}
+              key={
+                engine +
+                previewSubject +
+                (firstPreviewShot?.lama ? "-lama" : "")
+              }
               project={previewProject}
               liveShot={mode !== "cut"}
               deferRender={rendering && engine === "browser"}
@@ -1006,6 +1012,7 @@ export function VideoEditor({
                 {...settingsProps("motion")}
               >
                 <ShotMotion
+                  supportsLama={host.supportsLama}
                   shot={shot}
                   patch={patch}
                   applyToAll={() =>
@@ -1016,6 +1023,7 @@ export function VideoEditor({
                         frames: shot.frames,
                         direction: shot.direction,
                         intensity: shot.intensity,
+                        lama: shot.lama,
                         zoom: shot.zoom,
                         pan: shot.pan,
                         fit: shot.fit,

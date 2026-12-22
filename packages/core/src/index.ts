@@ -64,6 +64,7 @@ export const shotSchema = z.strictObject({
   assetId,
   frames: z.number().int().min(15).max(450),
   direction: z.enum(directions),
+  lama: z.boolean().optional(),
   intensity: z.number().min(0.01).max(0.5),
   zoom: z
     .strictObject({

@@ -140,9 +140,14 @@ export function useLiveShot(
       return;
     const controller = new AbortController();
     setStage("Preparing depth map");
-    void prepareDepth(assetId, controller.signal, (message) => {
-      if (!controller.signal.aborted) setStage(message);
-    })
+    void prepareDepth(
+      assetId,
+      controller.signal,
+      (message) => {
+        if (!controller.signal.aborted) setStage(message);
+      },
+      shot?.lama,
+    )
       .then(async (url) => {
         const image = await loadTexture(url, controller.signal);
         if (controller.signal.aborted) return;
@@ -151,7 +156,11 @@ export function useLiveShot(
       })
       .catch(() => {
         if (!controller.signal.aborted)
-          setFailure("Could not load the depth map for WebGL");
+          setFailure(
+            shot?.lama
+              ? "LaMa layers unavailable. Check model setup or select Standard."
+              : "Could not load the depth map for WebGL",
+          );
       });
     return () => controller.abort();
   }, [
@@ -161,6 +170,7 @@ export function useLiveShot(
     depthReady,
     prepareDepth,
     assetId,
+    shot?.lama,
     photo,
   ]);
 

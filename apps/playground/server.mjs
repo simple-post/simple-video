@@ -20,6 +20,7 @@ import { videoProjectSchema, speechSchema } from "@simple-post/video-core";
 import {
   renderProject,
   preparePhotoDepth,
+  LAMA_VERSION,
   DEPTH_VERSION,
   RENDER_VERSION,
   musicPresets,
@@ -244,17 +245,23 @@ export async function createPlayground({
       validateAssets,
     );
   }
-  async function startDepth(assetId) {
+  async function startDepth(assetId, lama = false) {
     if (!isId(assetId) || !(await assetMeta(assetId)).type.startsWith("image/"))
       throw httpError(400, "Choose a photo for depth estimation.");
     const id = sha(
-      JSON.stringify(["live-depth-v1", DEPTH_VERSION, RENDER_VERSION, assetId]),
+      JSON.stringify([
+        lama ? LAMA_VERSION : "live-depth-v1",
+        DEPTH_VERSION,
+        RENDER_VERSION,
+        assetId,
+      ]),
     );
     return enqueue(id, async (onStage) => {
       const png = await prepareDepth(
         join(assets, assetId),
         join(root, "cache"),
         onStage,
+        lama,
       );
       return { url: (await storeAsset(png, "image/png")).url };
     });
@@ -431,8 +438,12 @@ export async function createPlayground({
           return reply(res, mediaLinks(await take));
         }
         if (path === "/api/depth") {
-          const { assetId } = await json(req);
-          return reply(res, mediaLinks(await startDepth(assetId)), 202);
+          const { assetId, lama } = await json(req);
+          return reply(
+            res,
+            mediaLinks(await startDepth(assetId, lama === true)),
+            202,
+          );
         }
         if (path === "/api/renders") {
           if (renderMode === "browser")

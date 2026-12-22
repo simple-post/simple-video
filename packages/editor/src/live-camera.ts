@@ -31,7 +31,11 @@ precision highp float;
 uniform sampler2D photo, depthMap, caption;
 uniform vec2 coverSpan, insideSpan, crop, pan, travel;
 uniform float zoom, relief, panelAspect;
-uniform bool contain, captioned;
+uniform bool contain, captioned, layered;
+vec3 layerAt(vec2 uv,float plane){
+ vec2 halfPixel=0.5/vec2(textureSize(depthMap,0));
+ return textureLod(depthMap,clamp(vec2((uv.x+plane)*.5,uv.y),vec2(plane*.5,0.)+halfPixel,vec2((plane+1.)*.5,1.)-halfPixel),0.).rgb;
+}
 in vec2 screenUV;
 out vec4 color;
 
@@ -54,6 +58,18 @@ vec4 scene() {
     // Match DepthFlow's orthographic projection. Parallel rays keep
     // foreground edges from expanding away from the image center.
     vec2 shift = travel * vec2(1.0 / panelAspect, -1.0) * 0.10;
+    if(layered){
+      vec2 uv=contain?insideUV(p):p;
+      if(contain && outside(uv))return textureLod(photo,(p-.5)*coverSpan+.5,5.);
+      if(contain)shift/=insideSpan;
+      vec2 front=uv,back=uv;
+      for(int pass=0;pass<2;pass++){
+       front=mirrorUV(uv+shift*(layerAt(front,0.).r-.30));
+       back=mirrorUV(uv+shift*(layerAt(back,0.).g-.30));
+      }
+      vec3 background=layerAt(back,0.).b>0.?layerAt(back,1.):texture(photo,back).rgb;
+      return vec4(mix(background,texture(photo,front).rgb,layerAt(front,0.).b),1.);
+    }
     vec2 farUV = p - shift * 0.30;
     float low = 0.0, high = 1.0;
     for (int i = 0; i <= 20; ++i) {
@@ -127,6 +143,7 @@ export function liveCamera(canvas: HTMLCanvasElement) {
         "relief",
         "panelAspect",
         "contain",
+        "layered",
       ].map((name) => [name, gl.getUniformLocation(program, name)]),
     );
     const textures = ["photo", "depthMap", "caption"].map((name, unit) => {
@@ -243,6 +260,7 @@ export function liveCamera(canvas: HTMLCanvasElement) {
         );
         gl.uniform1f(uniform.relief, active ? 1 : 0);
         gl.uniform1f(uniform.panelAspect, contain ? aspect : imageAspect);
+        gl.uniform1i(uniform.layered, active && shot.lama ? 1 : 0);
         gl.uniform1i(uniform.contain, contain ? 1 : 0);
         gl.uniform1i(uniform.captioned, captioned ? 1 : 0);
         gl.drawArrays(gl.TRIANGLES, 0, 3);

@@ -549,6 +549,12 @@ program
     "--dry-run",
     "print exact downloads and locations without changing anything",
   )
+  .addOption(
+    new Option(
+      "--lama-only",
+      "install the LaMa and depth models for layered parallax without Python",
+    ).conflicts(["skipModel", "authOnly", "storage", "uv"]),
+  )
   .option("--skip-model", "defer depth-model download until the first render")
   .option("-y, --yes", "approve the displayed setup plan without prompting")
   .option("--uv <executable>", "use an existing uv instead of downloading it")
@@ -565,6 +571,7 @@ program
     "choose credential storage without installing the renderer or entering a key",
   )
   .action(async (o) => {
+    if (o.lamaOnly) o.runtimeOnly = true;
     if (o.dryRun) {
       result({
         ...(o.authOnly
@@ -792,7 +799,7 @@ program
   )
   .requiredOption("--run <id>", "source run ID")
   .option("--motion <name>", "parallax, zoom or static", "parallax")
-  .option("--engine <name>", "depthflow or cpu (default: retain source)")
+  .option("--engine <name>", "depthflow, cpu or lama (default: retain source)")
   .option(
     "--intensity <number>",
     "DepthFlow camera travel, 0.01–0.5; subtle preset is 0.105",
@@ -822,7 +829,11 @@ program
         {
           motion,
           ...(o.engine
-            ? { parallaxEngine: z.enum(["depthflow", "cpu"]).parse(o.engine) }
+            ? {
+                parallaxEngine: z
+                  .enum(["depthflow", "cpu", "lama"])
+                  .parse(o.engine),
+              }
             : {}),
           ...(o.intensity === undefined
             ? {}

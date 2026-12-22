@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.0
+
+- Add optional LaMa background reconstruction with color-guided edge refinement for browser previews, exports and native CPU rendering. Standard parallax stays the default.
+
 ## 1.4.1 — 2026-12-22
 
 - Use orthographic projection in DepthFlow and the browser camera to reduce stretching near foreground edges. Camera travel settings stay unchanged.

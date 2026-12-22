@@ -974,13 +974,27 @@ test(
       .png()
       .toBuffer();
     let depthCalls = 0;
+    let layerCalls = 0;
     let renders = 0;
     const { page, url, root } = await openStudio(
       t,
       { acceptDownloads: true },
       {
         renderMode: "browser",
-        prepareDepth: async () => {
+        prepareDepth: async (_photo, _root, _stage, lama) => {
+          if (lama) {
+            layerCalls++;
+            return sharp({
+              create: {
+                width: 108,
+                height: 96,
+                channels: 3,
+                background: "#ff00ff",
+              },
+            })
+              .png()
+              .toBuffer();
+          }
           depthCalls++;
           return depth;
         },
@@ -1024,6 +1038,10 @@ test(
     await page.goto(url + "/?render=backend");
     await page.getByText("Live preview", { exact: true }).waitFor();
     assert.equal(await page.getByLabel("Render engine").count(), 0);
+    await showSettings(page, "Camera motion");
+    await page.getByLabel("Parallax rendering").selectOption("lama");
+    await page.getByText("Live preview", { exact: true }).waitFor();
+    assert.equal(layerCalls, 1);
     assert.equal(
       (
         await fetch(url + "/api/renders", {
@@ -1104,6 +1122,7 @@ test(
       "caption text is visible inside the MP4",
     );
     assert.equal(depthCalls, 1);
+    assert.equal(layerCalls, 1);
     assert.equal(renders, 0);
   },
 );

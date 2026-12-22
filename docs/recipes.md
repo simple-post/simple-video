@@ -98,3 +98,7 @@ Put that object under the recipe's `soundtrack`, or save it to `audio.json` and 
 `start` is the source-music offset; `at` is an event's time in the finished video. Keep music dominant. Use no continuous effects unless the scene needs them. Attribution is preserved in exported metadata, but you must ensure the actual recording and its use on the target platform are permitted. No particular tune or recording is bundled.
 
 The older synthesized `playful` and `suspense` scores are available for experimentation; silence and a chosen licensed recording are better defaults for publication.
+
+## Layered parallax
+
+Set `video.parallaxEngine` to `"lama"` for local color-guided edges and tiled background repair. Adjust `parallaxIntensity` for motion. Standard DepthFlow and CPU recipes keep their existing behavior.

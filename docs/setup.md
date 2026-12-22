@@ -72,3 +72,7 @@ For servers, use a tested EGL/OpenGL stack and run the render probe first. If gr
 - **Checksum mismatch:** installation stops before executing the downloaded binary. Investigate the download rather than disabling verification.
 
 Upstream: [uv Python management](https://docs.astral.sh/uv/guides/install-python/), [DepthFlow 0.9.1](https://pypi.org/project/depthflow/0.9.1/).
+
+## Optional LaMa setup
+
+Preview with `simple-video setup --lama-only --dry-run` and install with `simple-video setup --lama-only` (add `--yes` for unattended use). Downloads Depth Anything V2 Small and verified LaMa weights to the models cache. Allow about 310 MB. Inference uses ONNX Runtime on CPU. No Python or OpenGL setup is required for this mode. Native exports need FFmpeg and ffprobe. The first shot may take several seconds per tile, up to four tiles per photo.

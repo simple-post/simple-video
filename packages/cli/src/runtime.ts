@@ -119,23 +119,34 @@ export function uvArtifact(os = platform(), cpu = arch()) {
 export function setupPlan(options: {
   uv?: string;
   python?: string;
+  lamaOnly?: boolean;
   skipModel?: boolean;
 }) {
   return {
+    ...(options.lamaOnly
+      ? {
+          lamaOnly: true,
+          lamaModel:
+            "Carve/LaMa-ONNX lama_fp32.onnx (208 MB, checksum verified)",
+        }
+      : {}),
     paths: runtimePaths(),
-    uv: options.uv ?? { version: UV_VERSION, ...uvArtifact() },
-    python: options.python ?? PYTHON_VERSION,
-    packages: PYTHON_PACKAGES,
+    uv: options.lamaOnly
+      ? "unused"
+      : (options.uv ?? { version: UV_VERSION, ...uvArtifact() }),
+    python: options.lamaOnly ? "unused" : (options.python ?? PYTHON_VERSION),
+    packages: options.lamaOnly ? [] : PYTHON_PACKAGES,
     modelDownload: !options.skipModel,
     model: "Depth Anything V2 Small (Hugging Face, local inference)",
-    downloadSize:
-      "May download several GB; size varies by platform and existing caches",
-    graphics: "OpenGL 3.3+; checked separately with doctor --check-render",
-    systemDependencies: [
-      "ffmpeg with libx264",
-      "ffprobe",
-      "a working OpenGL driver",
-    ],
+    downloadSize: options.lamaOnly
+      ? "About 310 MB"
+      : "May download several GB; size varies by platform and existing caches",
+    graphics: options.lamaOnly
+      ? "CPU inference"
+      : "OpenGL 3.3+; checked separately with doctor --check-render",
+    systemDependencies: options.lamaOnly
+      ? ["ffmpeg with libx264", "ffprobe"]
+      : ["ffmpeg with libx264", "ffprobe", "a working OpenGL driver"],
     credentials: "No API keys required or copied",
     modifiesSystemPython: false,
   };
@@ -200,6 +211,7 @@ export async function bootstrapUv() {
 export async function setup(options: {
   uv?: string;
   python?: string;
+  lamaOnly?: boolean;
   skipModel?: boolean;
   dryRun?: boolean;
   approved?: boolean;
@@ -232,6 +244,17 @@ export async function setup(options: {
         elapsedMs: Date.now() - started,
       });
       return value;
+    }
+    if (options.lamaOnly) {
+      await step("lama", async () => {
+        const { installLama } = await import("./lama.js");
+        await installLama();
+      });
+      await step("depth-model", async () => {
+        const { prepareDepth } = await import("./depth.js");
+        await prepareDepth(p.models);
+      });
+      return { ...plan, executed: true, next: cliCommand("compose --help") };
     }
     const uv = await step("uv", async () => {
       const binary = options.uv ?? (await bootstrapUv());
