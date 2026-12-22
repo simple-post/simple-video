@@ -144,10 +144,11 @@ export function ShotFraming({
 }
 
 export function ShotMotion({
+  supportsLama,
   shot,
   patch,
   applyToAll,
-}: ShotControls & { applyToAll: () => void }) {
+}: ShotControls & { supportsLama?: boolean; applyToAll: () => void }) {
   return (
     <>
       <div className="sv-parallax-direction">
@@ -168,6 +169,26 @@ export function ShotMotion({
         </label>
         <DepthInfo />
       </div>
+      {shot.direction !== "still" && (supportsLama || shot.lama) && (
+        <label>
+          Parallax rendering
+          <select
+            value={shot.lama ? "lama" : "standard"}
+            onChange={(event) => patch({ lama: event.target.value === "lama" })}
+          >
+            <option value="standard">Standard</option>
+            <option value="lama" disabled={!supportsLama}>
+              LaMa · Refined edges
+            </option>
+          </select>
+          {shot.lama && (
+            <small>
+              Rebuilds hidden background details. The first preview takes
+              longer.
+            </small>
+          )}
+        </label>
+      )}
       {shot.direction !== "still" && (
         <label>
           Parallax intensity <span>{shot.intensity.toFixed(3)}</span>

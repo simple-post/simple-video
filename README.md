@@ -140,3 +140,7 @@ The agent reads the exported path at `data.export.video` and checks the contact 
 - Your agent can pass the finished MP4 to SimplePost when you ask it to publish or schedule. Video generation and exporting require no SimplePost account.
 
 The TypeScript CLI is MIT licensed. DepthFlow is installed separately under AGPL-3.0. See [third-party notices](THIRD_PARTY_NOTICES.md) and [contributing](CONTRIBUTING.md). The [CLI contract](docs/cli.md), [renderer setup](docs/setup.md), [recipes and music](docs/recipes.md), and [credential storage](docs/authentication.md) are also bundled in the npm package.
+
+## Refined parallax
+
+Run `simple-video setup --lama-only` to prepare the depth and LaMa models (about 310 MB total). In **Camera motion**, choose **Parallax rendering → LaMa · Refined edges**. This mode estimates missing details once per image and reuses the result. Check thin objects for halos. Choose Standard to keep the original rendering.

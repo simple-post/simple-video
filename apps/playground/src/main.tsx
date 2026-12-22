@@ -165,8 +165,10 @@ function Studio() {
           ...(await post("api/narration", input)),
           name: "AI narration · " + input.voice,
         }),
-      prepareDepth: async (assetId, signal, onProgress) =>
-        (await waitForJob("api/depth", { assetId }, signal, onProgress)).url,
+      supportsLama: true,
+      prepareDepth: async (assetId, signal, onProgress, lama) =>
+        (await waitForJob("api/depth", { assetId, lama }, signal, onProgress))
+          .url,
       render: async (project, profile, signal, onProgress) => {
         const job = await waitForJob(
           "api/renders",

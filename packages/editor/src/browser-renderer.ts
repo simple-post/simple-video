@@ -273,12 +273,16 @@ export async function renderInBrowser(
       );
       const hasDepth = shot.direction !== "still";
       if (hasDepth) {
-        let url = depthUrls.get(shot.assetId);
+        const key = JSON.stringify([shot.assetId, !!shot.lama]);
+        let url = depthUrls.get(key);
         if (!url) {
-          url = await prepareDepth!(shot.assetId, signal, (message) =>
-            onProgress(label + " · " + message),
+          url = await prepareDepth!(
+            shot.assetId,
+            signal,
+            (message) => onProgress(label + " · " + message),
+            shot.lama,
           );
-          depthUrls.set(shot.assetId, url);
+          depthUrls.set(key, url);
         }
         camera.upload(await loadTexture(url, signal), 1);
       }

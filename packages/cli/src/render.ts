@@ -8,6 +8,8 @@ import type { Scene, Spec } from "./spec.js";
 import { applySoundtrack, masterAudio } from "./soundtrack.js";
 import { depthMap, DEPTH_VERSION, type DepthEstimator } from "./depth.js";
 import { renderDepthflowScene, DEPTHFLOW_VERSION } from "./depthflow.js";
+import { layerAtlas, LAMA_VERSION } from "./lama.js";
+import { decodeLayers } from "./layers.js";
 import { coverImage, depthPanel, encodeParallax } from "./parallax.js";
 import {
   atomic,
@@ -218,7 +220,9 @@ export async function renderScene(
       engine:
         spec.video.parallaxEngine === "depthflow"
           ? DEPTHFLOW_VERSION
-          : "cpu-v3",
+          : spec.video.parallaxEngine === "lama"
+            ? LAMA_VERSION
+            : "cpu-v3",
       assets: contents.map(hash),
     }),
   );
@@ -267,16 +271,25 @@ export async function renderScene(
         estimateDepth,
         stage,
       );
-      panels.push(
-        await depthPanel(
-          content,
-          depth,
-          width,
-          scene.layout === "split" ? height / 2 : height,
-          spec.video.parallaxFit,
-          scene.cropPosition,
-        ),
+      const panel = await depthPanel(
+        content,
+        depth,
+        width,
+        scene.layout === "split" ? height / 2 : height,
+        spec.video.parallaxFit,
+        scene.cropPosition,
       );
+      if (spec.video.parallaxEngine === "lama") {
+        const atlas = await layerAtlas(content, depth, root, stage);
+        panel.layers = await decodeLayers(
+          atlas,
+          panel.width,
+          panel.height,
+          spec.video.parallaxFit ?? "cover",
+          scene.cropPosition,
+        );
+      }
+      panels.push(panel);
     }
     const temporary = `${output}.tmp.mp4`;
     stage?.("Rendering parallax frames");

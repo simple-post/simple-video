@@ -165,3 +165,9 @@ simple-video --project ./evening create --id dusk --output ./export
 ```
 
 The first command reports the requested take. The second makes one paid request using the [OpenAI Realtime API](https://developers.openai.com/api/docs/guides/realtime-conversations) and saves a 24 kHz mono WAV. Review the spoken words, especially names and numbers. Disclose that the voice is AI-generated when sharing. In the editor, **Generate AI voiceover** performs this step explicitly. The local host caches successful takes by script, model and voice. Preview and export always reuse the selected WAV. A partial response fails the take. Check provider usage after an interrupted request before generating it again.
+
+## LaMa layers
+
+Set `"lama": true` on a moving shot or choose **Camera motion → Parallax rendering → LaMa · Refined edges**. Apply to all copies the selection. Still shots ignore it. Generated background details are estimates and can be inaccurate around fine shapes.
+
+Hosts opt in with `supportsLama: true`. Forward the fourth argument of `prepareDepth(assetId, signal, progress, lama)` to `preparePhotoDepth(path, root, onStage, lama)` on the trusted server. Cache the returned PNG separately for each mode and photo. In LaMa mode the two equal halves contain RGB near depth, far depth and foreground coverage, followed by the repaired RGB background. Return it unchanged. The atlas contains image content and needs the same access controls as the photo. The native renderer uses the same layers and a CPU compositor. Provision weights with `simple-video setup --lama-only` or call `installLama()` from `@simple-post/video/renderer` during service setup.

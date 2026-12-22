@@ -20,6 +20,8 @@ import {
 import { exists } from "./runtime.js";
 import { atomic, command, fileHash, withLock } from "./io.js";
 import { depthMap } from "./depth.js";
+import { layerAtlas } from "./lama.js";
+export { installLama, LAMA_VERSION } from "./lama.js";
 import { thickenDepth } from "./depthflow.js";
 import { mixTracks } from "./tracks.js";
 
@@ -54,11 +56,12 @@ async function normalizePhoto(path: string, root: string) {
   return output;
 }
 
-/** Prepare the same silhouette-protected depth texture used by native export. */
+/** Return the standard depth PNG or a LaMa layer atlas for an opt-in shot. */
 export async function preparePhotoDepth(
   path: string,
   root: string,
   onStage?: (message: string) => void,
+  lama = false,
 ) {
   onStage?.("Preparing photo");
   const photo = await readFile(await normalizePhoto(path, root));
@@ -69,7 +72,9 @@ export async function preparePhotoDepth(
     onStage,
   );
   onStage?.("Preparing depth edges");
-  return thickenDepth(map);
+  return lama
+    ? layerAtlas(photo, map, resolve(root, "renders", RENDER_VERSION), onStage)
+    : thickenDepth(map);
 }
 
 /** Trusted host boundary. Only the host resolves asset IDs to local files. */
@@ -151,7 +156,9 @@ export async function renderProject(
             : ("pan" as const),
           parallaxFit: shot.fit,
           parallaxIntensity: shot.intensity,
-          parallaxEngine: options.parallaxEngine ?? spec.video.parallaxEngine,
+          parallaxEngine: shot.lama
+            ? ("lama" as const)
+            : (options.parallaxEngine ?? spec.video.parallaxEngine),
           parallaxStrength: shot.intensity / 2,
         };
         clips.push(

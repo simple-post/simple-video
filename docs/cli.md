@@ -141,3 +141,5 @@ simple-video --project ./story export --run episode-01 --output ./review
 Rendering never calls an image provider and does not alter generation state. It may download missing local depth weights. Variants have their own video, contact sheet, validation report and `render.json`; the JSON result gives their paths. `export --run` exports the original ready run. Add `--variant NAME_FROM_RENDER` to export a chosen variant. Export verifies the selected video hash and refuses an existing destination video. It creates local MP4 + JSON metadata, not a SimplePost API payload.
 
 No command invokes SimplePost, Telegram or a social network. Supplying `--execute` authorizes image generation only.
+
+Use `simple-video setup --lama-only` for the optional depth and LaMa weights. To rerender with layered parallax, use `simple-video render --run episode-01 --engine lama` in your project.

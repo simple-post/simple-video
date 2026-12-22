@@ -25,6 +25,14 @@ export function canConfirm(
 }
 
 export function setupPreview(plan: ReturnType<typeof setupPlan>) {
+  if (plan.lamaOnly)
+    return [
+      "Set up layered parallax",
+      plan.paths.models,
+      plan.lamaModel,
+      plan.model,
+      "About 310 MB from Hugging Face. No Python or credentials required.",
+    ].join("\n");
   const uv =
     typeof plan.uv === "string"
       ? `existing uv: ${plan.uv}`

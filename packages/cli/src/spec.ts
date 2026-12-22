@@ -52,7 +52,7 @@ const common = {
       parallaxStrength: z.number().min(0.01).max(0.07).optional(),
       parallaxFit: z.enum(["cover", "contain"]).optional(),
       parallaxPath: z.enum(["pan", "diagonal", "orbit"]).optional(),
-      parallaxEngine: z.enum(["cpu", "depthflow"]).default("depthflow"),
+      parallaxEngine: z.enum(["cpu", "depthflow", "lama"]).default("depthflow"),
       parallaxIntensity: z.number().min(0.01).max(0.5).default(0.105),
       alternateDirections: z.boolean().optional(),
       audio: z

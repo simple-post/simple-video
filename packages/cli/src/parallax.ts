@@ -3,7 +3,9 @@ import sharp from "sharp";
 import type { CropPosition } from "@simple-post/video-core";
 import type { Spec } from "./spec.js";
 
+import { layeredFrame, type Layers } from "./layers.js";
 export type DepthPanel = {
+  layers?: Layers;
   width: number;
   height: number;
   rgb: Buffer;
@@ -255,14 +257,26 @@ export async function encodeParallax(
         ? 1 + (intro.factor - 1) * Math.max(0, 1 - frame / fps / intro.duration)
         : 1;
       const buffers = panels.map((p, i) =>
-        parallaxFrame(
-          p,
-          frame / Math.max(1, frames - 1),
-          video.parallaxStrength ?? 0.045,
-          (options.direction ?? 1) * (i % 2 ? -1 : 1),
-          video.parallaxPath ?? "pan",
-          introScale,
-        ),
+        p.layers
+          ? layeredFrame(
+              p,
+              p.layers,
+              video.parallaxPath === "orbit"
+                ? frame / Math.max(1, frames - 1)
+                : frame / frames,
+              video.parallaxIntensity,
+              (options.direction ?? 1) * (i % 2 ? -1 : 1),
+              video.parallaxPath ?? "pan",
+              introScale,
+            )
+          : parallaxFrame(
+              p,
+              frame / Math.max(1, frames - 1),
+              video.parallaxStrength ?? 0.045,
+              (options.direction ?? 1) * (i % 2 ? -1 : 1),
+              video.parallaxPath ?? "pan",
+              introScale,
+            ),
       );
       if (writeError) throw writeError;
       await new Promise<void>((resolve, reject) =>

@@ -208,6 +208,14 @@ export async function runExperiment(
         await probeGraphics();
       }
       if (
+        !options.imagesOnly &&
+        spec.video.motion === "parallax" &&
+        spec.video.parallaxEngine === "lama"
+      ) {
+        const { loadLama } = await import("./lama.js");
+        await loadLama();
+      }
+      if (
         provider.paid &&
         !process.env.OPENAI_API_KEY &&
         provider.name === "openai"
