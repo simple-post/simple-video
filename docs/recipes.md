@@ -53,7 +53,7 @@ With `image.files`, photos are imported and there are zero paid requests. Remove
 
 ## Motion
 
-DepthFlow's `parallaxIntensity` controls the amount of travel over the entire shot. Reduce it to slow and reduce movement while retaining duration. Start at `0.105`; use `0.07` for more delicate subjects. The comparison template uses `0.15`. `parallaxPath` is `pan` or `diagonal`; direction stays linear within each shot. `alternateDirections: true` changes direction at cuts only. Split-screen panels use opposite directions and independent depth maps.
+DepthFlow and the browser editor use orthographic projection to reduce stretching at foreground edges. DepthFlow's `parallaxIntensity` controls the amount of travel over the entire shot. Reduce it to slow and reduce movement while retaining duration. Start at `0.105`; use `0.07` for more delicate subjects. The comparison template uses `0.15`. `parallaxPath` is `pan` or `diagonal`; direction stays linear within each shot. `alternateDirections: true` changes direction at cuts only. Split-screen panels use opposite directions and independent depth maps.
 
 `parallaxFit: "cover"` fills the frame; `"contain"` preserves wide source photos with a blurred background. Captions remain fixed above the moving image. Durations must be exact frame counts at the chosen fps. Current output is portrait 9:16, H264/AAC.
 

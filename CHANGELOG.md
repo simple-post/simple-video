@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.1 — 2026-12-22
+
+- Use orthographic projection in DepthFlow and the browser camera to reduce stretching near foreground edges. Camera travel settings stay unchanged.
+
 ## 1.4.0 — 2026-12-17
 
 - Added the optional `showExport` prop for hosts that save video projects and render them later.

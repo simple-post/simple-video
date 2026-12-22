@@ -51,23 +51,22 @@ vec4 scene() {
   vec2 p = (screenUV - 0.5 + pan) / zoom + 0.5;
   if (!contain) p = crop * (1.0 - coverSpan) + p * coverSpan;
   if (relief > 0.0) {
-    // Linear camera travel, relief height 0.20, isometric factor 0.60,
-    // with the camera tracking the 0.30 depth plane.
+    // Match DepthFlow's orthographic projection. Parallel rays keep
+    // foreground edges from expanding away from the image center.
     vec2 shift = travel * vec2(1.0 / panelAspect, -1.0) * 0.10;
     vec2 farUV = p - shift * 0.30;
-    vec2 ray = shift - (p - 0.5) * 0.08;
     float low = 0.0, high = 1.0;
     for (int i = 0; i <= 20; ++i) {
       float level = 1.0 - float(i) / 20.0;
-      if (heightAt(farUV + level * ray) >= level) {
+      if (heightAt(farUV + level * shift) >= level) {
         low = level; high = min(1.0, level + 0.05); break;
       }
     }
     for (int i = 0; i < 4; ++i) {
       float level = (low + high) * 0.5;
-      if (heightAt(farUV + level * ray) >= level) low = level; else high = level;
+      if (heightAt(farUV + level * shift) >= level) low = level; else high = level;
     }
-    p = mirrorUV(farUV + low * ray);
+    p = mirrorUV(farUV + low * shift);
   }
   if (contain) {
     vec2 uv = insideUV(p);

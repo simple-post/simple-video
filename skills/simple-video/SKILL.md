@@ -7,7 +7,7 @@ description: Make a local photo-parallax MP4 from agent-generated images or exis
 
 Turn the user’s video request into an editable recipe and a finished local MP4. Run `simple-video --version` first if using an installed CLI. Use `npx --yes --package=@simple-post/video@latest -- simple-video` in place of `simple-video` in the commands below to run the current stable release. An `unknown option` error can mean the installed CLI needs updating.
 
-The CLI requires Node.js 24+. Install FFmpeg with ffprobe and libx264 on the host. Native parallax also needs a working OpenGL context and the managed depth runtime. A still or flat zoom/pan cut can render with FFmpeg alone.
+The CLI requires Node.js 24+. Install FFmpeg with ffprobe and libx264 on the host. DepthFlow and browser parallax use orthographic projection. Reduce motion if foreground edges still stretch. Native parallax also needs a working OpenGL context and the managed depth runtime. A still or flat zoom/pan cut can render with FFmpeg alone.
 
 Use `--json --no-input` for automation. Parse the result on stdout and progress or errors on stderr. A result's `next` or `hint` field suggests the following command; run it with the same invocation. Keep a command's run ID and working directory for resuming.
 
