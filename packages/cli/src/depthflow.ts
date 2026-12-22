@@ -1,7 +1,11 @@
 import sharp from "sharp";
 import { access, mkdir, rename } from "node:fs/promises";
 import { resolve } from "node:path";
-import { runtimePaths } from "./runtime.js";
+import {
+  runtimePaths,
+  depthflowMotion,
+  DEPTHFLOW_ISOMETRIC,
+} from "./runtime.js";
 import type { Scene, Spec } from "./spec.js";
 import {
   atomic,
@@ -17,7 +21,8 @@ import { depthMap, type DepthEstimator } from "./depth.js";
 import { cameraFilter, cameraStage } from "./camera.js";
 import { depthPanel } from "./parallax.js";
 
-export const DEPTHFLOW_VERSION = "depthflow-0.9.1-edge-thicken5-linear-v1";
+export const DEPTHFLOW_VERSION =
+  "depthflow-0.9.1-edge-thicken5-linear-orthographic-v2";
 export function depthflowRuntime() {
   return resolve(
     process.env.SIMPLE_VIDEO_DEPTHFLOW ?? runtimePaths().depthflow,
@@ -142,22 +147,14 @@ export async function renderDepthflowScene(
         depthFile = resolve(dir, "depth.png");
       await atomic(imageFile, photo);
       await atomic(depthFile, depth);
-      const args = [
+      const args = depthflowMotion(
         "horizontal",
-        "-i",
-        String(intensity),
-        directions.horizontal < 0 ? "--reverse" : "--forward",
-        "--linear",
-        "--no-loop",
-      ];
+        intensity,
+        directions.horizontal,
+      );
       if (diagonal)
         args.push(
-          "vertical",
-          "-i",
-          String(intensity),
-          directions.vertical < 0 ? "--reverse" : "--forward",
-          "--linear",
-          "--no-loop",
+          ...depthflowMotion("vertical", intensity, directions.vertical),
         );
       args.push(
         "input",
@@ -197,7 +194,7 @@ export async function renderDepthflowScene(
         directions,
         diagonal,
         quality: 80,
-        isometric: 0.6,
+        isometric: DEPTHFLOW_ISOMETRIC,
         steady: 0.3,
         depthHeight: 0.2,
         paidRequests: 0,

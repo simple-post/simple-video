@@ -15,6 +15,26 @@ import {
 } from "./io.js";
 import { uvAssets } from "./uv-assets.js";
 
+export const DEPTHFLOW_ISOMETRIC = 1;
+
+// Both presets set the projection, so diagonal motion needs it on each axis.
+export function depthflowMotion(
+  axis: "horizontal" | "vertical",
+  intensity: number,
+  direction: number,
+) {
+  return [
+    axis,
+    "-i",
+    String(intensity),
+    "--isometric",
+    String(DEPTHFLOW_ISOMETRIC),
+    direction < 0 ? "--reverse" : "--forward",
+    "--linear",
+    "--no-loop",
+  ];
+}
+
 export const UV_VERSION = "0.13.5";
 export const PYTHON_VERSION = "3.12";
 export const PYTHON_PACKAGES = [
@@ -307,11 +327,7 @@ export async function probeGraphics() {
     await command(
       binary,
       [
-        "horizontal",
-        "-i",
-        "0.105",
-        "--linear",
-        "--no-loop",
+        ...depthflowMotion("horizontal", 0.105, 1),
         "input",
         "-i",
         image,

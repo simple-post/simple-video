@@ -1,3 +1,4 @@
+import { depthflowMotion } from "../src/runtime.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
@@ -655,4 +656,21 @@ test("unknown flags name the running version so agents can spot an old CLI", asy
       return true;
     },
   );
+});
+
+test("DepthFlow keeps both axes orthographic without changing travel or direction", () => {
+  for (const axis of ["horizontal", "vertical"] as const) {
+    for (const direction of [1, -1]) {
+      assert.deepEqual(depthflowMotion(axis, 0.105, direction), [
+        axis,
+        "-i",
+        "0.105",
+        "--isometric",
+        "1",
+        direction === 1 ? "--forward" : "--reverse",
+        "--linear",
+        "--no-loop",
+      ]);
+    }
+  }
 });
