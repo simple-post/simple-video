@@ -143,4 +143,4 @@ The TypeScript CLI is MIT licensed. DepthFlow is installed separately under AGPL
 
 ## Refined parallax
 
-Run `simple-video setup --lama-only` to prepare the depth and LaMa models (about 310 MB total). In **Camera motion**, choose **Parallax rendering → LaMa · Refined edges**. This mode estimates missing details once per image and reuses the result. Check thin objects for halos. Choose Standard to keep the original rendering.
+Run `simple-video setup --lama-only` to prepare the depth and LaMa models (about 310 MB total). In **Camera motion**, choose **Parallax rendering → LaMa · Refined edges**. This mode estimates missing details once per image and reuses the result. It smooths foreground and background depth separately using samples from inside each layer. Check thin objects for halos. Choose Standard to keep the original rendering.
