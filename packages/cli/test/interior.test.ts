@@ -25,3 +25,28 @@ test("thin layers use nearest same-side samples, empty layers preserve depth", (
   assert.equal(out[20], 220);
   assert.deepEqual(interiorDepth(d, Buffer.alloc(25), 5, true), d);
 });
+test("diagonal boundaries use the nearest interior depth in Euclidean distance", () => {
+  const width = 17,
+    depth = Buffer.from(Array.from({ length: width * 14 }, (_, i) => i));
+  const mask = depth.map((i) =>
+    (i % width) + Math.floor(i / width) >= 14 ? 255 : 0,
+  );
+  const squared = (i: number, j: number) =>
+    ((i % width) - (j % width)) ** 2 +
+    (Math.floor(i / width) - Math.floor(j / width)) ** 2;
+  for (const foreground of [true, false]) {
+    const outside = [...depth].filter((i) => Boolean(mask[i]) !== foreground);
+    const inside = [...depth].filter((i) =>
+      outside.every((j) => squared(i, j) > 36),
+    );
+    assert.ok(inside.length);
+    const result = interiorDepth(depth, Buffer.from(mask), width, foreground);
+    for (const [i, j] of result.entries()) {
+      assert.ok(inside.includes(j));
+      assert.equal(
+        squared(i, j),
+        Math.min(...inside.map((k) => squared(i, k))),
+      );
+    }
+  }
+});
