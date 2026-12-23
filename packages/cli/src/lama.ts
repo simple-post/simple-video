@@ -1,3 +1,4 @@
+import { interiorDepth } from "./interior.js";
 import sharp from "sharp";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -5,7 +6,7 @@ import { atomic, hash, cliCommand } from "./io.js";
 import { runtimePaths } from "./runtime.js";
 import type { InferenceSession } from "onnxruntime-node";
 
-export const LAMA_VERSION = "lama-edges-v3";
+export const LAMA_VERSION = "lama-edges-v4";
 const digest =
   "1faef5301d78db7dda502fe59966957ec4b79dd64e16f03ed96913c7a4eb68d6";
 const size = 512;
@@ -261,15 +262,20 @@ export async function layerAtlas(
   const mask = refineMask(rgb, depth, w, h);
   const raw = { width: w, height: h, channels: 1 as const };
   const gray = (data: Buffer) => sharp(data, { raw }).greyscale();
-  const smooth = (value: number) =>
-    gray(extend(depth, mask, w, value))
+  const a = await gray(mask).blur(0.6).raw().toBuffer();
+  const smooth = async (foreground: boolean) => {
+    const initial = await gray(extend(depth, mask, w, foreground ? 255 : 0))
       .blur(4)
       .raw()
       .toBuffer();
-  const [fg, bg, a, expanded] = await Promise.all([
-    smooth(255),
-    smooth(0),
-    gray(mask).blur(0.6).raw().toBuffer(),
+    return gray(interiorDepth(initial, a, w, foreground))
+      .blur(10)
+      .raw()
+      .toBuffer();
+  };
+  const [fg, bg, expanded] = await Promise.all([
+    smooth(true),
+    smooth(false),
     expandMask(mask, w, h),
   ]);
   const filled =

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.1
+
+- Stabilize LaMa parallax at silhouettes using interior depth samples from each layer. Existing LaMa layers regenerate on first use.
+
 ## 1.5.0
 
 - Add optional LaMa background reconstruction with color-guided edge refinement for browser previews, exports and native CPU rendering. Standard parallax stays the default.
