@@ -14,11 +14,21 @@ permissions:
 jobs:
   credential-stores:
     uses: ./.github/workflows/credential-stores.yml
+    with:
+      macos-in-cli-job: true
   test:
     timeout-minutes: 30
     strategy:
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        include:
+          - os: ubuntu-latest
+            suite: cli
+          - os: macos-latest
+            suite: cli
+          - os: ubuntu-latest
+            suite: preview-a
+          - os: ubuntu-latest
+            suite: preview-b
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -26,25 +36,47 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - name: Install Linux media tools
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-liberation
-      - name: Install macOS media tools
-        if: runner.os == 'macOS'
-        run: brew install ffmpeg
-      - run: npm ci
+      - name: Install media tools and dependencies
         env:
           ONNXRUNTIME_NODE_INSTALL: skip
-      - run: npm test
-      - name: Test preview continuity in Chrome
-        if: runner.os == 'Linux'
+        shell: bash
         run: |
+          install_media() {
+            if [[ "$RUNNER_OS" == Linux ]]; then
+              sudo apt-get update
+              sudo apt-get install -y --no-install-recommends ffmpeg fonts-liberation
+            else
+              brew install ffmpeg
+            fi
+          }
+          install_media &
+          media_pid=$!
+          npm ci
+          wait "$media_pid"
+      - name: Test preview continuity in Chrome
+        if: matrix.suite != 'cli'
+        env:
+          # Matching and nonmatching names partition the entire suite, including new tests.
+          GROUP_A: "^(settings keep|phone editing|storyboard removal)"
+          FILTER: ${{ matrix.suite == 'preview-a' && '--test-name-pattern' || '--test-skip-pattern' }}
+        run: |
+          npm run build
           command -v google-chrome || npx playwright-core install --with-deps chrome
-          npm run test:preview
+          node --test "$FILTER=$GROUP_A" apps/playground/preview.test.mjs
+      - run: npm test
+        if: matrix.suite == 'cli'
+      - name: Test macOS Keychain in isolation
+        if: runner.os == 'macOS'
+        env:
+          OPENAI_API_KEY: ""
+        run: bash .github/test-keychain.sh
       # npm test already builds video-core and video-editor on both platforms.
       - name: Check CLI and playground types
+        if: matrix.suite == 'cli'
         run: npm run check -w @simple-post/video && npm run check -w video-playground
       - run: npm run format:check
-        if: runner.os == 'Linux'
+        if: matrix.suite == 'cli' && runner.os == 'Linux'
       - run: npm run check:package
+        if: matrix.suite == 'cli'
       - run: node bin/run.js setup --dry-run --json --no-input
+        if: matrix.suite == 'cli'
